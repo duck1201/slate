@@ -8,23 +8,18 @@ from html import escape as escape_html
 from pathlib import Path
 
 from .errors import Conflict, NotEditable, SlateError
-from .pages import collect_files, inspect, slugify, text_spots
-from .shelf import now
+from .pages import collect_files, inspect, one_line, slugify, text_spots
+from .shelf import OPTION_KEYS, now
 
-OPTION_KEYS = "abcd"
 CODE_FILES = (".html", ".htm", ".js")
-
-
-def one_line(text):
-    return " ".join((text or "").split())
 
 
 class Publisher:
     def __init__(self, shelf, requests):
         self.shelf, self.disk, self.requests = shelf, shelf.disk, requests
 
-    def add_version(self, page, files, note):
-        """Grava a versão inteira e só então troca o meta.json: ninguém vê meia publicação."""
+    def add_version(self, page, files, note, done=()):
+        """Grava tudo o que acompanha a versão e só então troca o meta.json: ninguém vê meia publicação."""
         folder = self.shelf.root / page["id"]
         number = page["live"] + 1
         staging = self.disk.stage(folder, files)
@@ -35,7 +30,9 @@ class Publisher:
         stamp = now()
         page["versions"].append({"n": number, "created": stamp, "note": note or ""})
         page.update(live=number, updated=stamp)
-        page.pop("options", None)  # opções eram sobre a versão anterior
+        page.pop("options", None)  # opções e pergunta eram sobre a versão anterior
+        page.pop("question", None)
+        self.requests.solve(page["id"], number, done)
         self.shelf.write(folder, page)
         shutil.rmtree(folder / "opcoes", ignore_errors=True)
         return page
@@ -77,8 +74,7 @@ class Publisher:
                 else self.new_page(title or found, project, done)
             )
             page["title"] = title or page["title"]
-            page = self.add_version(page, files, note)
-            self.requests.solve(page["id"], page["live"], done)
+            page = self.add_version(page, files, note, done)
         return page, warnings
 
     def restore(self, page_id, number):
@@ -149,6 +145,7 @@ class Options:
             for key, note, (files, _, _) in zip(OPTION_KEYS, notes, looked, strict=False):
                 self.disk.stage(folder, files).rename(folder / "opcoes" / key)
                 items.append({"key": key, "note": note})
+            page.pop("question", None)
             page["options"] = {"token": secrets.token_hex(4), "done": sorted(done), "items": items}
             page["updated"] = now()
             self.shelf.write(folder, page)
@@ -166,7 +163,6 @@ class Options:
             options = page["options"]
             note = next(item["note"] for item in options["items"] if item["key"] == key)
             label = f"Opção {key.upper()}" + (f": {note}" if note else "")
-            page = self.publisher.add_version(page, files, label)
-            self.requests.solve(page_id, page["live"], options["done"])
-            self.requests.tell_choice(page_id, page["live"], label)
+            page = self.publisher.add_version(page, files, label, options["done"])
+            self.requests.tell(page_id, page["live"], "escolha", label)
             return page

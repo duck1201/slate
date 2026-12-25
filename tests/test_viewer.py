@@ -364,7 +364,7 @@ class ViewerTest(unittest.TestCase):
         self.until("document.querySelectorAll('.option iframe').length === 2")
         self.assertEqual(
             self.js(
-                "[...document.querySelectorAll('.option header')].map(h => h.children[0].textContent + ' ' + h.children[1].textContent)"
+                "[...document.querySelectorAll('.thumb .name')].map(h => h.children[0].textContent + ' ' + h.children[1].textContent)"
             ),
             ["A Clara", "B Escura"],
         )
@@ -372,7 +372,8 @@ class ViewerTest(unittest.TestCase):
         self.assertTrue(self.js("document.getElementById('options').hidden"))
         self.assertEqual(self.text("#choices"), "2 opções")
         self.click("#choices")
-        self.click(".option:nth-child(2) .main")
+        self.click(".thumb:nth-child(2)")
+        self.click("#options .main")
         self.showing(page, 2)
         self.assertTrue(
             self.js("document.getElementById('options').hidden && document.getElementById('requests').hidden")
@@ -383,11 +384,262 @@ class ViewerTest(unittest.TestCase):
         page = self.offer()
         self.open(page)
         self.until("!document.getElementById('options').hidden")
-        self.click("#ask")
+        self.click("#options .none")
         self.write_wish("mistura as duas")
         self.click("#composer .main")
         self.until("document.getElementById('requests').textContent === '1 pedido aberto'")
         self.assertEqual(self.store.requests(page)[0]["contexto"], "Vendo as opções A (Clara), B (Escura)")
+
+    KEYS = """<!doctype html><title>x</title><h1>Opção</h1><div style="height:4000px"></div><script>
+      addEventListener('message', ({data}) => {
+        if (data.aperta) document.body.dispatchEvent(new KeyboardEvent('keydown', {key: data.aperta, bubbles: true, cancelable: true}));
+        if (data.titulo) document.querySelector('h1').click(); });
+      </script>"""
+
+    def offer_four(self):
+        page, sources = self.publish("Opções", "<p>antes"), []
+        for letter in "abcd":
+            sources.append(self.tmp / f"{letter}.html")
+            sources[-1].write_text(self.KEYS, "utf-8")
+        self.store.offer(sources, ["Riscos", "Lousas", "Letra", "Mira"], page_id=page, base=1)
+        self.open(page)
+        self.until("document.querySelectorAll('.option iframe').length === 4")
+        return page
+
+    def near(self):
+        return self.js("[...document.querySelectorAll('.option:not([inert])')].map(o => o.dataset.key).join('')")
+
+    def press(self, key):
+        self.js(f"document.body.dispatchEvent(new KeyboardEvent('keydown', {{key: '{key}', bubbles: true}})); 1")
+
+    def test_options_are_seen_one_at_a_time_and_the_arrows_walk_through_them(self):
+        self.offer_four()
+        self.assertEqual(self.near(), "a")
+        self.click(".thumb:nth-child(2)")
+        self.assertEqual((self.near(), self.text(".thumb[aria-pressed=true] .name")), ("b", "BLousas"))
+        walked = []
+        for key in ("ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft"):
+            self.press(key)
+            walked.append(self.near())
+        self.assertEqual(walked, ["c", "d", "a", "d"])
+
+    def test_changing_option_neither_blinks_nor_resizes(self):
+        """A antiga fica inteira por baixo até a nova terminar de aparecer, e nenhuma página muda de tamanho."""
+        self.offer_four()
+        sizes = "[...document.querySelectorAll('.option iframe')].map(f => f.style.width + f.style.height).join()"
+        before = self.js(sizes)
+        self.click(".thumb:nth-child(3)")
+        shown = "[...document.querySelectorAll('.option')].map(o => getComputedStyle(o).opacity)"
+        old, _, new, _ = self.js(shown)
+        self.assertEqual(old, "1")
+        self.assertLess(float(new), 1)
+        self.until(f"{shown}.join() === '0,0,1,0'")
+        self.assertEqual(self.js(sizes), before)
+
+    def test_miniatures_show_every_option_whole(self):
+        self.offer_four()
+        self.until("[...document.querySelectorAll('.mini iframe')].every(f => f.src.endsWith('/~limpa'))")
+        self.assertEqual(
+            self.js(
+                "[...document.querySelectorAll('.mini')].map(m => Math.round(m.firstChild.getBoundingClientRect().width - m.clientWidth))"
+            ),
+            [0, 0, 0, 0],
+        )
+
+    def test_arrows_still_work_after_clicking_inside_the_option(self):
+        self.offer_four()
+        frame = "document.querySelector('.near iframe')"
+        self.until(f"(askFrame({frame}, {{tipo: 'estado?'}}, 'estado').then(s => {{ window.ouve = s; }}), window.ouve)")
+        self.js(frame + ".contentWindow.postMessage({aperta: 'ArrowRight'}, '*'); 1")
+        self.until("document.querySelector('.near').dataset.key === 'b'")
+
+    def test_keeping_the_option_seen_up_close(self):
+        page = self.offer_four()
+        self.click(".thumb:nth-child(3)")
+        self.click("#options .main")
+        self.showing(page, 2)
+        self.assertEqual(self.js("current().versions.at(-1).note"), "Opção C: Letra")
+
+    def test_adjusting_one_option_says_which_one(self):
+        page = self.offer_four()
+        self.assertEqual(self.text("#ask span"), "Ajustar esta")
+        self.click("#ask")
+        self.click("#hint-all")
+        self.assertEqual(self.text("#wish-kind"), "Opção A (Riscos)")
+        self.write_wish("mais volume")
+        self.click("#composer .main")
+        self.until("document.getElementById('requests').textContent === '1 pedido aberto'")
+        self.assertEqual(
+            self.store.requests(page)[0]["contexto"],
+            "Vendo a opção A (Riscos), entre A (Riscos), B (Lousas), C (Letra), D (Mira)",
+        )
+
+    def test_pointing_inside_the_option_seen_up_close(self):
+        page = self.offer_four()
+        self.click(".thumb:nth-child(2)")
+        self.click("#ask")
+        self.until(
+            "(document.querySelector('.near iframe').contentWindow.postMessage({titulo: 1}, '*'),"
+            " !document.getElementById('composer').hidden)"
+        )
+        self.assertEqual(self.text("#wish-kind"), "Título")
+        self.write_wish("maior")
+        self.click("#composer .main")
+        self.until("document.getElementById('requests').textContent === '1 pedido aberto'")
+        wish = self.store.requests(page)[0]
+        self.assertEqual((wish["seletor"], wish["opcao"]), ("body > h1", "b"))
+        self.assertTrue(wish["contexto"].startswith("Vendo a opção B (Lousas), entre "), wish["contexto"])
+
+    STROKE = """for (const [tipo, x, y] of [['pointerdown', 200, 150], ['pointermove', 260, 190], ['pointerup', 260, 190]])
+      document.getElementById('ink').dispatchEvent(new PointerEvent(tipo, {clientX: x, clientY: y, pointerId: 1, bubbles: true})); 1"""
+
+    def test_drawing_and_writing_happen_in_the_same_box(self):
+        page = self.publish("Loja", self.TOOLS)
+        self.open(page)
+        self.showing(page, 1)
+        self.click("#ask")
+        self.click("#hint-draw")
+        self.assertEqual(self.text("#wish-kind"), "A página toda")
+        self.assertTrue(self.js("document.getElementById('wish-undo').hidden"))
+        self.write_wish("aqui")
+        self.js(self.STROKE)
+        self.js(self.STROKE)
+        self.assertEqual(self.js("document.querySelectorAll('#ink path').length"), 2)
+        self.assertFalse(self.js("document.getElementById('composer').hidden"), "a caixa some ao desenhar")
+        self.click("#wish-undo")
+        self.assertEqual(self.js("document.querySelectorAll('#ink path').length"), 1)
+        self.click("#wish-cancel")
+        self.assertEqual(self.js("document.querySelectorAll('#ink path').length"), 0)
+        self.click("#toast-act")
+        self.assertEqual(
+            self.js("[document.querySelectorAll('#ink path').length, document.getElementById('wish').value]"),
+            [1, "aqui"],
+        )
+
+    def test_a_drawing_alone_can_be_sent(self):
+        page = self.publish("Loja", self.TOOLS)
+        self.open(page)
+        self.showing(page, 1)
+        self.click("#ask")
+        self.click("#hint-draw")
+        self.js(self.STROKE)
+        self.click("#composer .main")
+        self.until("document.getElementById('requests').textContent === '1 pedido aberto'")
+        self.assertEqual(self.store.requests(page)[0]["pedido"], "Veja o desenho na foto")
+
+    def test_saved_requests_have_a_send_button_in_the_bar(self):
+        page = self.publish("Loja", self.TOOLS)
+        self.open(page)
+        self.showing(page, 1)
+        self.listen()
+        self.assertTrue(self.js("document.getElementById('send').hidden"))
+        self.pick()
+        self.write_wish("menor")
+        self.click("#wish-more")
+        self.until("!document.getElementById('send').hidden")
+        self.assertIn("ou envie", self.text("#hint span"))
+        self.click("#hint-all")
+        self.assertEqual(self.text("#composer .main"), "Enviar 2")
+        self.click("#wish-cancel")
+        self.click("#send")
+        self.until("document.getElementById('requests').textContent === '1 pedido aberto'")
+        self.assertEqual([item["pedido"] for item in self.store.requests(page)], ["menor"])
+        self.assertTrue(self.js("document.getElementById('send').hidden"))
+
+    def test_wrong_click_can_be_picked_again_without_losing_the_text(self):
+        page = self.publish("Loja", self.TOOLS)
+        self.open(page)
+        self.showing(page, 1)
+        self.listen()
+        self.pick()
+        self.assertEqual(self.text("#ask span"), "Pedir mudança")
+        self.write_wish("menor")
+        self.click("#wish-again")
+        self.assertEqual(
+            self.js(
+                "[picking, document.getElementById('composer').hidden, document.querySelector('#ask span').textContent]"
+            ),
+            [True, True, "Cancelar"],
+        )
+        self.page_does("clica")
+        self.until("!document.getElementById('composer').hidden")
+        self.assertEqual(self.js("document.getElementById('wish').value"), "menor")
+
+    def rewrite(self, text, key="Enter"):
+        self.click("#menu li button:nth-of-type(2)")
+        self.js(
+            f"{{const f = document.querySelector('#menu textarea'); f.value = {json.dumps(text)};"
+            f"f.dispatchEvent(new KeyboardEvent('keydown', {{key: '{key}', bubbles: true, cancelable: true}})); 1}}"
+        )
+
+    def test_queued_requests_can_be_edited(self):
+        page = self.publish("Loja", self.TOOLS)
+        self.open(page)
+        self.showing(page, 1)
+        self.listen()
+        self.pick()
+        self.write_wish("menor")
+        self.click("#wish-more")
+        self.until("!document.getElementById('send').hidden")
+        self.click("#requests")
+        self.rewrite("nada disso", "Escape")
+        self.assertIn("menor", self.text("#menu"))
+        self.rewrite("bem menor")
+        self.assertIn("bem menor", self.text("#menu"))
+        self.click("#menu > button")
+        self.until("document.getElementById('requests').textContent === '1 pedido aberto'")
+        self.click("#requests")
+        self.rewrite("bem menor e cinza")
+        self.until("document.getElementById('menu').textContent.includes('bem menor e cinza')")
+        item = self.store.requests(page)[0]
+        self.assertEqual((item["pedido"], item["seletor"]), ("bem menor e cinza", "#alvo"))
+        self.store.take_requests(page)
+        self.until("document.getElementById('menu').textContent.includes('Com o Claude')")
+        self.assertEqual(
+            self.js("[...document.querySelectorAll('#menu li button')].map(b => b.textContent)"), ["Descartar"]
+        )
+
+    def test_live_update_does_not_close_an_edit(self):
+        page = self.publish("Loja")
+        self.store.ask(page, 1, [{"pedido": "um"}])
+        self.open(page)
+        self.showing(page, 1)
+        self.click("#requests")
+        self.click("#menu li button:nth-of-type(2)")
+        self.js("document.querySelector('#menu textarea').value = 'pela metade'; 1")
+        self.publish("Loja", page_id=page, base=1)
+        self.showing(page, 2)
+        self.assertEqual(self.js("document.querySelector('#menu textarea')?.value"), "pela metade")
+
+    def test_done_requests_are_folded_away(self):
+        page = self.publish("Loja")
+        self.store.ask(page, 1, [{"pedido": "um"}, {"pedido": "dois"}, {"pedido": "três"}])
+        self.publish("Loja", page_id=page, base=1)
+        self.store.finish(page, [1, 2])
+        self.open(page)
+        self.showing(page, 2)
+        self.click("#requests")
+        seen = (
+            "[...document.querySelectorAll('#menu li p')].filter(p => p.checkVisibility()).map(p => p.firstChild.data)"
+        )
+        self.assertEqual(self.js(seen), ["três"])
+        self.assertEqual(self.text("#menu summary"), "Últimos 2 feitos")
+        self.click("#menu summary")
+        self.assertEqual(self.js(seen), ["três", "dois", "um"])
+
+    def test_box_moves_only_with_a_decided_drag_on_its_title(self):
+        page = self.publish("Loja", self.TOOLS)
+        self.open(page)
+        self.showing(page, 1)
+        self.click("#ask")
+        self.click("#hint-all")
+        drag = """(alvo, dx) => { const alca = document.querySelector(alvo), c = document.getElementById('composer');
+          const antes = c.getBoundingClientRect().left, {left, top} = alca.getBoundingClientRect();
+          for (const [tipo, x] of [['pointerdown', 0], ['pointermove', dx], ['pointerup', dx]])
+            alca.dispatchEvent(new PointerEvent(tipo, {clientX: left + 4 + x, clientY: top + 4, pointerId: 1, bubbles: true}));
+          return Math.round(c.getBoundingClientRect().left - antes); }"""
+        moved = self.js(f"[['#composer .top', 4], ['#wish', -60], ['#composer .top', -60]].map(a => ({drag})(...a))")
+        self.assertEqual(moved, [0, 0, -60])
 
     TYPES = """<script>addEventListener('message', ({data}) => { const alvo = document.querySelector('[contenteditable]');
       if (!data.digita || !alvo) return; alvo.textContent = data.digita;
@@ -630,7 +882,9 @@ class ViewerTest(unittest.TestCase):
         + "<p>Rápido</p>" * 40
         + """</main><script>
       addEventListener('message', ({data}) => { if (data.onde) document.querySelector(data.onde).dispatchEvent(
-        new MouseEvent('click', {bubbles: true, cancelable: true, ctrlKey: data.ctrl, clientX: data.x, clientY: data.y})); });</script>"""
+        new MouseEvent('click', {bubbles: true, cancelable: true, ctrlKey: data.ctrl, clientX: data.x, clientY: data.y}));
+        if (data.solta) { document.body.dispatchEvent(new KeyboardEvent('keyup', {key: 'Control', bubbles: true}));
+          document.querySelector('#area').dispatchEvent(new PointerEvent('pointermove', {bubbles: true})); } });</script>"""
     )
 
     def click_in_page(self, selector, x=90, y=120, ctrl=False):
@@ -709,6 +963,16 @@ class ViewerTest(unittest.TestCase):
         self.click_in_page("h2", ctrl=True)
         self.until("document.getElementById('hint').textContent.startsWith('2 escolhidos')")
         self.js("dispatchEvent(new KeyboardEvent('keyup', {key: 'Control'})); 1")
+        self.js("shown('slot').contentWindow.postMessage({solta: 1}, '*'); 1")
+        self.pause(250)
+        self.assertEqual(
+            self.js(
+                "[picking, document.getElementById('composer').hidden, document.getElementById('hint-done').hidden]"
+            ),
+            [True, True, False],
+            "soltar o Ctrl não pode obrigar a escrever",
+        )
+        self.click("#hint-done")
         self.until("!document.getElementById('composer').hidden")
         self.assertEqual((self.text("#wish-kind"), self.text("#composer label")), ("2 elementos", "900, Lento"))
         self.write_wish("mesma altura")
@@ -721,6 +985,289 @@ class ViewerTest(unittest.TestCase):
             [sent["pedido"], sent["seletor"], *(item["seletor"] for item in sent["mais"])],
             ["mesma altura", "#alvo", "#area > section > p", "#area > section > h2"],
         )
+
+    TABS = (
+        """<style>[hidden]{display:none}</style><nav><button id=dpi aria-current=page>DPI</button><button id=macros>Macros</button></nav>
+      <section id=a><h2>Sensibilidade</h2></section><section id=b hidden><h3>Gravar</h3></section><script>
+      for (const [botao, abre, fecha] of [[dpi, a, b], [macros, b, a]]) botao.onclick = () => {
+        abre.hidden = false; fecha.hidden = true;
+        for (const item of [dpi, macros]) item.toggleAttribute('aria-current', item === botao); };</script>"""
+        + AREA
+    )
+
+    def test_one_request_gathers_elements_from_several_screens(self):
+        page = self.publish("Mouse", self.TABS)
+        self.open(page)
+        self.showing(page, 1)
+        self.click("#ask")
+        self.pause(60)
+        self.click_in_page("#a h2", ctrl=True)
+        self.until("document.getElementById('hint').textContent.startsWith('1 escolhido.')")
+        self.click_in_page("#macros")  # sem Ctrl, o clique é da página: troca de aba
+        self.click_in_page("#b h3", ctrl=True)
+        self.until("document.getElementById('hint').textContent.startsWith('2 escolhidos em 2 telas')")
+        self.assertTrue(self.js("document.getElementById('composer').hidden"))
+        self.click("#hint-done")
+        self.until("!document.getElementById('composer').hidden")
+        self.assertEqual(self.text("#composer label"), "Sensibilidade, Gravar")
+        self.write_wish("mesmo tamanho de título")
+        self.click("#composer .main")
+        self.until("document.getElementById('requests').textContent === '1 pedido aberto'")
+        sent = self.store.requests(page)[0]
+        self.assertEqual(
+            [(item["seletor"], item["tela"], item["trecho"]) for item in (sent, *sent["mais"])],
+            [("#a > h2", "DPI", "Sensibilidade"), ("#b > h3", "Macros", "Gravar")],
+        )
+
+    LAYOUT = """<!doctype html><title>x</title><style>body{margin:0;background:#111}*{box-sizing:border-box}
+      main{position:relative;height:500px} main>*{position:absolute;margin:0} #menu{left:0;top:0;width:100px;height:500px;background:#222}
+      #lista{left:200px;top:100px;width:80px;height:40px} #cartao{left:320px;top:100px;width:200px;height:200px;background:#222;padding:40px}
+      #coberto{left:200px;top:300px} #capa{left:190px;top:290px;width:120px;height:80px;background:#333}</style>
+      <main><nav id=menu>Botões</nav><h1 id=coberto>Coberto</h1><div id=capa><span></span></div>
+      <button id=lista aria-pressed=true>900</button><section id=cartao><p>Painel</p></section></main><script>
+      addEventListener('message', ({data}) => { if (data.ponto) document.elementFromPoint(...data.ponto).dispatchEvent(
+        new MouseEvent('click', {bubbles: true, cancelable: true, clientX: data.ponto[0], clientY: data.ponto[1]})); });</script>"""
+
+    def ask_at(self, page, x, y):
+        self.click("#ask")
+        self.pause(60)
+        self.js(f"shown('slot').contentWindow.postMessage({{ponto: [{x}, {y}]}}, '*'); 1")
+        self.until("!document.getElementById('composer').hidden")
+        kind = self.text("#wish-kind")
+        self.write_wish("cara?")
+        self.click("#composer .main")
+        self.until("document.getElementById('composer').hidden && document.getElementById('requests').textContent")
+        self.until(f"pages.find(p => p.id === '{page}').pedidos.length")
+        wish = self.store.requests(page)[-1]
+        self.store.dismiss(page, wish["n"])
+        return kind, wish
+
+    def test_click_on_nothing_picks_the_empty_space(self):
+        page = self.publish("Vão", self.LAYOUT)
+        self.open(page)
+        self.showing(page, 1)
+        kind, wish = self.ask_at(page, 150, 120)
+        self.assertEqual((kind, wish["especie"]), ("Espaço vazio", "Espaço vazio"))
+        self.assertTrue(wish["medida"].startswith("100×500 em x 100, y 0"), wish["medida"])
+        self.assertIn("100 px de largura, entre “Botões” à esquerda e “900” à direita", wish["lugar"])
+        self.assertIn("ligado: 900", wish["contexto"])
+        self.assertNotIn("Coberto", wish["contexto"], "título que está atrás de outra coisa não situa ninguém")
+
+    def test_click_on_the_padding_of_a_card_still_picks_the_card(self):
+        page = self.publish("Vão", self.LAYOUT)
+        self.open(page)
+        self.showing(page, 1)
+        kind, wish = self.ask_at(page, 330, 110)
+        self.assertEqual((kind, wish["seletor"], wish["lugar"]), ("Área", "#cartao", ""))
+
+    REGION = """<!doctype html><title>x</title><style>body{margin:0}#m *{position:absolute;left:20px;width:120px;height:30px;margin:0}</style>
+      <div id=m><button id=programa style="top:20px">Programa</button><button id=ajuda style="top:60px">Ajuda</button>
+      <p id=longe style="top:300px">Longe</p></div><div inert style="position:absolute;left:200px;top:20px"><button id=desligado>Desligado</button></div>
+      <script>addEventListener('message', ({data}) => { for (const [tipo, x, y] of data.passos || []) document.elementFromPoint(x, y).dispatchEvent(
+        new PointerEvent(tipo, {bubbles: true, cancelable: true, clientX: x, clientY: y, button: tipo === 'pointermove' ? -1 : 0})); });</script>"""
+
+    def gesture(self, page, steps):
+        self.open(page)
+        self.showing(page, 1)
+        self.click("#ask")
+        self.pause(60)
+        self.js(f"shown('slot').contentWindow.postMessage({{passos: {json.dumps(steps)}}}, '*'); 1")
+        self.until("!document.getElementById('composer').hidden")
+        self.assertNotIn("““", self.text("#composer label"))
+        self.write_wish("alinhar")
+        self.click("#composer .main")
+        self.until("document.getElementById('requests').textContent === '1 pedido aberto'")
+        return self.store.requests(page)[0]
+
+    def test_dragging_around_things_picks_the_region(self):
+        steps = [["pointerdown", 10, 10], ["pointermove", 100, 60], ["pointermove", 160, 100], ["pointerup", 160, 100]]
+        wish = self.gesture(self.publish("Região", self.REGION), steps)
+        self.assertEqual((wish["especie"], wish["seletor"]), ("Região", "#m"))
+        self.assertEqual(wish["lugar"], "contém: “Programa” (#programa); “Ajuda” (#ajuda)")
+        self.assertEqual(wish["medida"], "150×90 em x 10, y 10")
+
+    def test_what_the_page_switched_off_can_be_picked(self):
+        wish = self.gesture(self.publish("Desligado", self.REGION), [["pointerdown", 210, 30], ["pointerup", 210, 30]])
+        self.assertEqual((wish["especie"], wish["seletor"]), ("Botão", "#desligado"))
+
+    ASKED = """<style>ul{display:grid;gap:20px;margin:40px;width:300px}</style>
+      <ul id=lista><li>Um</li><li>Dois</li></ul><script>addEventListener('message', ({data}) => {
+      if (data.teste === 'vao') parent.postMessage({retrato: [getComputedStyle(lista).rowGap]}, '*'); });</script>"""
+
+    def asked(self):
+        page = self.publish("Lista", self.ASKED)
+        self.open(page)
+        self.showing(page, 1)
+        self.listen()
+        self.store.question(page, "Qual espaço?", ["Mais junto", "Como está"], ["#lista{gap:4px}", ""], "#lista")
+        self.until("!document.getElementById('question').hidden")
+        return page
+
+    def seen_gap(self):
+        self.pause(60)
+        return self.page_does("vao")[0]
+
+    def test_question_shows_each_answer_on_the_page_before_choosing(self):
+        page = self.asked()
+        self.assertEqual(self.text("#question-text"), "Qual espaço?")
+        self.assertNotEqual(self.js("document.activeElement.closest('#question')?.id"), "question", "não rouba o foco")
+        first = "document.querySelector('#question-answers button')"
+        self.js(first + ".dispatchEvent(new PointerEvent('pointerenter')); 1")
+        self.assertEqual(self.seen_gap(), "4px")
+        self.js(first + ".dispatchEvent(new PointerEvent('pointerleave')); 1")
+        self.assertEqual(self.seen_gap(), "20px")
+        self.click("#question-answers button")
+        self.until("document.getElementById('question').hidden")
+        self.until("document.getElementById('toast-text').textContent.startsWith('Resposta guardada')")
+        self.assertEqual(self.seen_gap(), "4px", "o que ele escolheu fica à vista até a versão nova")
+        answer = self.store.take_requests(page)[0]
+        self.assertEqual(
+            (answer["tipo"], answer["pedido"], answer["css"]), ("resposta", "Mais junto", "#lista{gap:4px}")
+        )
+        self.assertTrue(self.js("document.getElementById('requests').hidden"), "resposta não é pedido")
+
+    def test_question_can_wait_and_be_answered_in_words(self):
+        page = self.asked()
+        self.press("Escape")
+        self.until("document.getElementById('question').hidden && !document.getElementById('asked').hidden")
+        self.store.ask(page, 1, [{"pedido": "outra coisa"}])  # algo muda na página: a guardada não volta sozinha
+        self.until("!document.getElementById('requests').hidden")
+        self.assertTrue(self.js("document.getElementById('question').hidden"))
+        self.click("#asked")
+        self.until("!document.getElementById('question').hidden")
+        self.js("document.getElementById('question-own').value = 'no meio'; 1")
+        self.click("#question-send")
+        self.until(f"!pages.find(p => p.id === '{page}').question")
+        self.assertEqual(self.store.requests(page)[-1]["pedido"], "no meio")
+
+    def test_question_waits_while_the_person_is_asking(self):
+        page = self.publish("Lista", self.ASKED)
+        self.open(page)
+        self.showing(page, 1)
+        self.click("#ask")
+        self.click("#hint-all")
+        self.store.question(page, "Qual?", ["Um", "Dois"])
+        self.until(f"pages.find(p => p.id === '{page}').question")
+        self.pause(400)
+        self.assertEqual(self.js("getComputedStyle(document.getElementById('question')).display"), "none")
+        self.click("#wish-cancel")
+        self.until("getComputedStyle(document.getElementById('question')).display !== 'none'")
+
+    def test_question_on_another_page_only_warns(self):
+        other = self.publish("Outra", self.ASKED)
+        page = self.publish("Lista", self.ASKED)
+        self.open(page)
+        self.showing(page, 1)
+        self.store.question(other, "Qual?", ["Um", "Dois"])
+        self.until("document.getElementById('toast-text').textContent === 'Pergunta em Outra'")
+        self.assertTrue(self.js("document.getElementById('question').hidden"))
+        self.assertIn("Pergunta", self.text("#list small .asks"))
+        self.click("#toast-act")
+        self.showing(other, 1)
+        self.until("!document.getElementById('question').hidden")
+
+    def test_request_can_go_to_the_session_of_another_page(self):
+        other, page = self.publish("Ícone"), self.publish("Mouse", self.TOOLS)
+        self.open(page)
+        self.showing(page, 1)
+        self.listen()
+        with self.store.listen(other):
+            self.until(f"pages.find(p => p.id === '{other}').ouvindo")
+            self.pick()
+            self.click("#wish-to")
+            self.assertEqual(self.text("#menu"), "Esta páginaÍconeEsperando")
+            self.click("#menu button:nth-child(2)")
+            self.assertEqual(self.text("#wish-status"), "Para “Ícone”")
+            self.click("#composer .main")
+            self.until("document.getElementById('toast-text').textContent === 'Enviado para a sessão de “Ícone”'")
+        self.assertEqual(self.store.requests(page), [])
+        sent = self.store.requests(other)[0]
+        self.assertEqual((sent["pedido"], sent["seletor"], sent["origem"]["id"]), ("", "#alvo", page))
+        self.js(f"location.hash = '{other}'; 1")
+        self.showing(other, 1)
+        self.click("#requests")
+        self.assertIn("Veio de “Mouse”", self.text("#menu"))
+
+    def test_sidebar_slides_together_with_the_page(self):
+        self.open(self.publish("Uma"))
+        self.until("shown('slot')")
+        self.js("setSide(true); 1")
+        self.pause(500)
+        self.js("""window.passos = []; setSide(false);
+          (function olha() { const b = id => document.getElementById(id).getBoundingClientRect();
+            passos.push(b('slot').left + b('slot').width / 2);
+            if (passos.length < 25) requestAnimationFrame(olha); })(); 1""")
+        self.until("passos.length === 25")
+        middles = self.js("passos")
+        self.assertEqual(middles, sorted(middles, reverse=True), "o conteúdo voltou no meio do caminho")
+
+    def test_list_tells_what_is_waiting_for_the_person(self):
+        page, other = self.publish("Mouse"), self.publish("Outra")
+        self.store.ask(page, 1, [{"pedido": "um"}, {"pedido": "dois"}])
+        self.open(other)
+        row = f"#list a[href='#{page}']"
+        self.until(f"document.querySelector({json.dumps(row)})")
+        self.assertEqual(self.text(row + " small b"), "2")
+        self.assertIsNone(self.js("document.querySelector('.live') && 1"))
+        with self.store.listen(page):
+            self.until(f"document.querySelector({json.dumps(row + ' .live')})")
+        self.store.question(page, "Qual?", ["Um", "Dois"])
+        self.until(f"document.querySelector({json.dumps(row + ' small b')}).textContent === 'Pergunta'")
+
+    def test_highlight_slides_to_the_chosen_page(self):
+        first, second = self.publish("Primeira"), self.publish("Segunda")
+        self.open(second)
+        self.js("setSide(true); 1")
+        spot = "Math.round(document.getElementById('here').getBoundingClientRect().top)"
+        self.until("document.querySelector('#list [aria-current]')")
+        self.pause(300)
+        before = self.js(spot)
+        self.js(f"location.hash = '{first}'; 1")
+        self.until("document.querySelector('#list [aria-current] span').textContent === 'Primeira'")
+        target = self.js(
+            "Math.round(document.querySelector('#list [aria-current]').parentElement.getBoundingClientRect().top)"
+        )
+        self.assertLess(before, target)
+        self.assertLess(self.js(spot), target, "o destaque pulou em vez de deslizar")
+        self.until(f"{spot} === {target}")
+
+    def test_whole_page_can_be_handed_over_from_its_menu(self):
+        page, other = self.publish("Mouse"), self.publish("Ícone")
+        self.open(other)
+        self.until("document.querySelectorAll('#list a').length === 2")
+        self.click(f"#list li:has(a[href='#{page}']) button")
+        for number, comment in enumerate(("", "olha os botões")):
+            if number:
+                self.click(f"#list li:has(a[href='#{page}']) button")
+            self.click("#menu button")
+            self.assertEqual(self.text("#menu"), "Mandar para a sessão deÍcone")
+            self.click("#menu button")
+            self.js(f"document.querySelector('#menu textarea').value = {json.dumps(comment)}; 1")
+            self.click("#menu > button")
+            self.until(f"pages.find(p => p.id === '{other}').pedidos.length === {number + 1}")
+        self.assertTrue(self.text("#toast-text").startswith("Guardada em “Ícone”"))
+        sent = self.store.requests(other)
+        self.assertEqual(
+            [(item["pedido"], item["origem"]["id"]) for item in sent], [("", page), ("olha os botões", page)]
+        )
+
+    PASSING = """<style>body{margin:0}button{display:block;width:200px;height:40px;margin:0}</style><button>A</button><button>B</button>
+      <button>C</button><button>D</button><script>addEventListener('message', ({data}) => {
+      const passa = y => document.elementFromPoint(50, y).dispatchEvent(new PointerEvent('pointermove', {bubbles: true, clientX: 50, clientY: y}));
+      const aceso = () => [...document.documentElement.children].filter(e => e.localName === 'div').length;
+      if (data.teste === 'corre') { let n = 0, visto = 0; const anda = () => { visto += aceso(); passa(20 + 40 * (n++ % 4));
+        if (n < 12) setTimeout(anda, 30); else parent.postMessage({retrato: [visto]}, '*'); }; anda(); }
+      if (data.teste === 'pousa') { passa(60); setTimeout(() => parent.postMessage({retrato: [aceso()]}, '*'), 200); } });</script>"""
+
+    def test_outline_waits_for_the_pointer_to_rest(self):
+        page = self.publish("Botões", self.PASSING)
+        self.open(page)
+        self.showing(page, 1)
+        self.listen()
+        self.click("#ask")
+        self.pause(60)
+        self.assertEqual(self.page_does("corre"), [0], "passar por cima não pode acender")
+        self.assertEqual(self.page_does("pousa"), [1])
 
     def test_version_ticks_go_to_that_version(self):
         page = self.publish("Painel")

@@ -12,7 +12,7 @@
   #ticks {
     display: none;
   }
-  :is(#toast, #hint, #pen) {
+  :is(#toast, #hint) {
     position: fixed;
     z-index: 4;
     left: 16px;
@@ -28,7 +28,7 @@
       0 0 0 1px #383838,
       0 12px 32px #000a;
   }
-  body.only :is(#toast, #pen) {
+  body.only :is(#toast, #hint) {
     left: 16px;
     margin: 0;
   }
@@ -48,8 +48,30 @@
   #ask span {
     display: none;
   }
+  /* sem largura para a coluna, as miniaturas viram uma faixa embaixo */
   #options {
     flex-direction: column;
+  }
+  #options aside {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    width: auto;
+    padding: 8px 12px;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  #options .thumbs {
+    flex: 1;
+    min-width: 0;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(40px, 1fr);
+  }
+  .thumb .name span {
+    display: none;
+  }
+  #options aside :is(.main, .none) {
+    margin: 0;
   }
   #stage.duo #old-slot {
     right: 0;

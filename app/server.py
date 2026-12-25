@@ -20,7 +20,8 @@ FONT_STYLE = (
     f'<style>@font-face{{font-family:"DM Sans";src:url("{FONT_NAME}") format("woff2");'
     "font-weight:100 1000;font-display:block}</style>"
 )
-SHELL_POLICY = "default-src 'self' 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'"
+MOST_COVERS = 40  # as que cabem na lista sem rolar muito; as outras esperam a vez
+SHELL_POLICY = "default-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'"
 # A página roda isolada: sem internet, sem API do Slate, sem ver outras páginas.
 PAGE_POLICY = (
     "sandbox allow-scripts allow-forms allow-modals allow-downloads allow-popups "
@@ -61,14 +62,20 @@ class Actions:
     def escolher(self, page_id, data):
         return self.store.choose(page_id, str(data["opcao"]))
 
+    def responder(self, page_id, data):
+        self.store.answer(page_id, str(data["token"]), data.get("escolha"), data.get("texto"))
+        return {"ouvindo": self.store.listening(page_id)}
+
     def texto(self, page_id, data):
         return self.store.edit_text(page_id, int(data["numero"]), str(data["antes"]), str(data["depois"]))
 
     def pedir(self, page_id, data):
-        return {
-            "pedidos": self.store.ask(page_id, int(data["numero"]), data.get("pedidos")),
-            "ouvindo": self.store.listening(page_id),
-        }
+        number, wishes, target = int(data["numero"]), data.get("pedidos"), data.get("para") or page_id
+        if target == page_id:
+            self.store.ask(page_id, number, wishes)
+        else:
+            self.store.hand(page_id, number, wishes, target)
+        return {"pedidos": self.store.requests(page_id), "ouvindo": self.store.listening(target)}
 
     def descartar(self, page_id, data):
         self.store.dismiss(page_id, int(data["numero"]))
@@ -76,6 +83,10 @@ class Actions:
 
     def devolver(self, page_id, data):
         self.store.reclaim(page_id, int(data["numero"]))
+
+    def reescrever(self, page_id, data):
+        self.store.reword(page_id, int(data["numero"]), data["pedido"])
+        return {"pedidos": self.store.requests(page_id)}
 
     def memoria(self, page_id, data):
         self.store.remember(page_id, data)
@@ -170,7 +181,11 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 self._page(folder, f"/a/{page_id}/{version}/", names)
             case ["api", "paginas"]:
-                self._json(200, self.store.overview())
+                self._json(200, self._overview())
+            case ["capa", page_id, number] if self.server.covers and number.isdecimal():
+                self.store.folder(page_id)
+                path = self.server.covers.path(page_id, int(number))
+                self._file(self._inside(path.parent, [path.name]))
             case ["api", "paginas", page_id, "memoria"]:
                 self._json(200, self.store.memory(page_id))
             case ["api", "lixeira"]:
@@ -179,6 +194,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._events()
             case _:
                 raise NotFound("nada aqui")
+
+    def _overview(self):
+        pages, covers = self.store.overview(), self.server.covers
+        for place, page in enumerate(pages):
+            page["capa"] = bool(covers) and place < MOST_COVERS and covers.ready(page)
+        return pages
 
     @staticmethod
     def _inside(folder, names):
@@ -272,10 +293,11 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, store, port=0, export=None):
+    def __init__(self, store, port=0, export=None, covers=None):
         super().__init__(("127.0.0.1", port), Handler)
         self.store = store
         self.actions = Actions(store, export)
+        self.covers = covers  # quem faz as capas da lista, ou None
         self.stopping = threading.Event()
         self.code = code_stamp()
         self.url = f"http://127.0.0.1:{self.server_port}/"

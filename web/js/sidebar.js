@@ -8,11 +8,31 @@ import { state, seen, current, currentId, pin, onRender } from './state.js';
 import { openMenu, closeMenu, menuInside } from './menus.js';
 import { pageMenu } from './actions.js';
 import { visit } from './updates.js';
+import { asked } from './asking/requests.js';
 
 const LIMIT = 80;
+const GLIDE = 'cubic-bezier(.4, 0, .2, 1)'; // sai devagar e chega devagar
 let drawn = '',
+  lastQuery = '',
   whole = false,
   peeking = false;
+
+/* a cara da página e, no canto, se há sessão esperando por ela */
+function cover(page) {
+  const box = make('div', { className: 'cover', title: page.ouvindo ? 'Sessão esperando' : '' });
+  if (page.capa)
+    box.append(make('img', { src: '/capa/' + page.id + '/' + page.live, alt: '', loading: 'lazy', decoding: 'async' }));
+  else box.append(icon('page'));
+  if (page.ouvindo) box.append(make('i', { className: 'live' }));
+  return box;
+}
+const openOf = page => asked(page).filter(item => item.estado !== 'feito').length;
+/* o que pede a atenção da pessoa: a pergunta, senão quantos pedidos ainda estão abertos */
+function signal(page) {
+  if (page.question) return make('b', { className: 'asks' }, 'Pergunta');
+  const open = openOf(page);
+  return open ? make('b', { title: open > 1 ? open + ' pedidos abertos' : '1 pedido aberto' }, String(open)) : '';
+}
 
 const row = page => {
   const when = age(page.updated),
@@ -24,8 +44,8 @@ const row = page => {
   const link = make(
     'a',
     { href: '#' + page.id, title: page.title, className: isNew ? 'new' : '' },
-    make('span', {}, page.title),
-    make('small', {}, ...info),
+    cover(page),
+    make('div', { className: 'text' }, make('span', {}, page.title), make('small', {}, ...info, signal(page))),
   );
   if (isCurrent) link.setAttribute('aria-current', 'page');
   if (isNew) link.setAttribute('aria-label', page.title + ', novidade');
@@ -35,7 +55,7 @@ const row = page => {
   };
   const more = make(
     'button',
-    { className: 'icon', onclick: event => openMenu(more, pageMenu(page), event) },
+    { className: 'icon', onclick: event => openMenu(more, pageMenu(page, more), event) },
     icon('more'),
   );
   more.setAttribute('aria-label', 'Ações de ' + page.title);
@@ -45,13 +65,49 @@ const row = page => {
     {
       oncontextmenu: event => {
         closeMenu();
-        openMenu(more, pageMenu(page), event);
+        openMenu(more, pageMenu(page, more), event);
       },
     },
     link,
     more,
   );
 };
+
+/* o destaque desliza até a escolhida, e quem mudou de lugar vai até ele: nada pula */
+const here = make('div', { id: 'here' });
+const TRAVEL = 40; // com mais linhas que isso, o movimento só atrapalharia
+function placesNow() {
+  const links = [...$('list').querySelectorAll('a')];
+  return {
+    rows: new Map(links.map(link => [link.getAttribute('href'), link.offsetParent?.offsetTop])),
+    here: here.offsetTop,
+  };
+}
+function placeHere() {
+  const chosen = $('list').querySelector('[aria-current]');
+  here.hidden = !chosen;
+  if (chosen) {
+    here.style.top = chosen.parentElement.offsetTop + 'px';
+    here.style.height = chosen.parentElement.offsetHeight + 'px';
+  }
+  return chosen;
+}
+/* na primeira vez a lista ainda nem apareceu, e um título pode mudar de linha com a janela */
+new ResizeObserver(placeHere).observe($('list'));
+function settle(before) {
+  const links = [...$('list').querySelectorAll('a')],
+    chosen = placeHere();
+  if (!before?.rows.size || links.length > TRAVEL) return;
+  const from = distance => ({ transform: 'translateY(' + distance + 'px)', opacity: 1 });
+  if (chosen && before.here && before.here !== here.offsetTop)
+    move(here, from(before.here - here.offsetTop), 240, GLIDE);
+  for (const link of links) {
+    const old = before.rows.get(link.getAttribute('href')),
+      now = link.parentElement.offsetTop;
+    if (old === undefined) move(link.parentElement, { opacity: 0 }, 240);
+    else if (old !== now) move(link.parentElement, from(old - now), 240, GLIDE);
+  }
+}
 
 function draw() {
   const query = $('search').value.trim(),
@@ -64,14 +120,28 @@ function draw() {
     currentId(),
     found.length,
     new Date().toDateString(),
-    visible.map(page => [page.id, page.live, page.title, page.project, page.updated, seen.get(page.id) === page.live]),
+    visible.map(page => [
+      page.question?.token,
+      page.ouvindo,
+      page.capa,
+      openOf(page),
+      page.id,
+      page.live,
+      page.title,
+      page.project,
+      page.updated,
+      seen.get(page.id) === page.live,
+    ]),
   ]);
   if (key === drawn) return;
+  const before = drawn && query === lastQuery ? placesNow() : null;
   drawn = key;
+  lastQuery = query;
   const focused = document.activeElement?.closest?.('#list a')?.getAttribute('href');
   if (menuInside('#list')) closeMenu();
   const groups = Object.groupBy(visible, page => age(page.updated).group);
   $('list').replaceChildren(
+    here,
     ...Object.entries(groups).flatMap(([name, pages]) => [make('h2', {}, name), make('ul', {}, ...pages.map(row))]),
   );
   if (visible.length < found.length)
@@ -89,6 +159,7 @@ function draw() {
       ),
     );
   $('list').hidden = !found.length;
+  settle(before);
   $('none').hidden = !state.pages.length || found.length > 0;
   $('none').textContent = 'Nada com “' + query + '”.';
   if (focused) [...$('list').querySelectorAll('a')].find(link => link.getAttribute('href') === focused)?.focus();
@@ -107,15 +178,32 @@ function choose(id) {
 }
 
 export const sideOpen = () => !document.body.classList.contains('closed');
+/* a página muda de largura de uma vez, e o movimento sai de onde cada coisa estava. Ela passa por cima da lista, que
+   só recua um pouco; o conteúdo, que se recentraliza, anda metade do que a borda anda */
+const SLIDE = 340; // igual em lista.css
+function measureSlide() {
+  const shell = [$('stage'), $('head')],
+    inner = [...$('stage').children].filter(node => node.matches('.slot, #options') && !node.hidden);
+  const left = node => node.getBoundingClientRect().left,
+    middle = node => left(node) + node.getBoundingClientRect().width / 2;
+  const lefts = shell.map(left),
+    middles = inner.map(middle);
+  return () => {
+    for (const node of [...shell, ...inner]) node.getAnimations().forEach(motion => motion.cancel());
+    const shift = (node, from) => move(node, { transform: 'translateX(' + from + 'px)', opacity: 1 }, SLIDE, GLIDE);
+    const edges = shell.map((node, place) => lefts[place] - left(node)),
+      rest = inner.map((node, place) => middles[place] - middle(node) - edges[0]);
+    shell.forEach((node, place) => shift(node, edges[place]));
+    inner.forEach((node, place) => shift(node, rest[place]));
+  };
+}
 /* peek: aberta só para uma busca, some depois da escolha */
 export function setSide(visible, peek = false) {
-  const changed = sideOpen() !== visible;
+  const slide = sideOpen() !== visible && state.pages && !narrow.matches ? measureSlide() : null;
   peeking = visible && peek;
   document.body.classList.toggle('closed', !visible);
   $('toggle').setAttribute('aria-expanded', String(visible));
-  if (changed && state.pages && !narrow.matches)
-    for (const id of ['stage', 'head'])
-      move($(id), { transform: 'translateX(' + (visible ? -256 : 256) + 'px)', opacity: 1 }, 240);
+  slide?.();
   if (!peeking && !narrow.matches) host.rememberList(visible);
 }
 export function search() {

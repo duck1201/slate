@@ -1,41 +1,57 @@
-/* Rabisco: fica por cima da página, acompanha a rolagem e sai na foto do pedido. */
+/* Rabisco: fica por cima da página, acompanha a rolagem e sai na foto do pedido.
+   A caixa do pedido continua aberta: a pessoa risca e escreve no mesmo pedido. */
 import { $ } from '../dom.js';
 import { hideToast } from '../notices.js';
-import { shown, tellFrame, tellPage, onMessage } from '../frames.js';
+import { mainFrame, frameAt, rollUnder, tellPage, onMessage } from '../frames.js';
 
 const NS = 'http://www.w3.org/2000/svg';
+const watchers = [];
 let stroke = null,
   zero = null,
   moved = { x: 0, y: 0 };
 
 export const hasInk = () => $('ink').childElementCount > 0;
-export const isDrawing = () => !$('pen').hidden;
+export const isDrawing = () => !$('ink').hasAttribute('hidden') && !$('ink').classList.contains('done');
+/* chamado quando há traço novo ou a menos */
+export const onInk = watcher => watchers.push(watcher);
+
+function changed() {
+  $('wish-undo').hidden = !hasInk();
+  watchers.forEach(watcher => watcher());
+}
+function setDrawing(on) {
+  $('ink').classList.toggle('done', !on);
+  $('ink').toggleAttribute('hidden', !on && !hasInk());
+  $('wish-draw').setAttribute('aria-pressed', String(on));
+}
 
 export function clearInk() {
   zero = null;
   moved = { x: 0, y: 0 };
   $('ink').replaceChildren();
-  $('ink').setAttribute('hidden', '');
-  $('ink').classList.remove('done');
-  $('pen').hidden = true;
-  $('wish-draw').setAttribute('aria-pressed', 'false');
+  setDrawing(false);
+  changed();
+}
+/* guarda os traços e devolve a função que os põe de volta */
+export function keepInk() {
+  const kept = [...$('ink').children],
+    where = { zero, moved };
+  return () => {
+    ({ zero, moved } = where);
+    $('ink').replaceChildren(...kept);
+    setDrawing(false);
+    changed();
+    tellPage({ tipo: 'posicao?' });
+  };
 }
 
 export function startDrawing() {
-  $('composer').hidden = true;
-  $('ink').classList.remove('done');
-  $('ink').removeAttribute('hidden');
-  $('pen').hidden = false;
+  setDrawing(true);
   hideToast();
   tellPage({ tipo: 'posicao?' });
 }
-
 export function stopDrawing() {
-  $('pen').hidden = true;
-  $('ink').classList.add('done');
-  if (!hasInk()) clearInk();
-  $('wish-draw').setAttribute('aria-pressed', String(hasInk()));
-  $('composer').hidden = false;
+  setDrawing(false);
   $('wish').focus();
 }
 
@@ -50,33 +66,35 @@ onMessage('deslizou', (data, _, main) => {
     path.setAttribute('transform', 'translate(' + (moved.x - path.born.x) + ' ' + (moved.y - path.born.y) + ')');
 });
 
-$('ink').addEventListener(
+const ink = $('ink');
+ink.addEventListener(
   'wheel',
   event => {
-    event.preventDefault();
-    tellFrame(shown('slot'), {
-      tipo: 'rolar-por',
-      x: event.offsetX,
-      y: event.offsetY,
-      dx: event.deltaX,
-      dy: event.deltaY,
-    });
+    /* com várias opções na tela o traço não teria a quem acompanhar: riscado, fica tudo parado */
+    if (hasInk() && frameAt(event) !== mainFrame()) event.preventDefault();
+    else rollUnder(event);
   },
   { passive: false },
 );
-$('ink').onpointerdown = event => {
+ink.onmousedown = event => event.preventDefault(); // o cursor continua no texto: dá para riscar e seguir escrevendo
+ink.onpointerdown = event => {
   if (event.button) return;
-  $('ink').setPointerCapture(event.pointerId);
   stroke = document.createElementNS(NS, 'path');
   stroke.born = moved; // onde a página estava quando o traço nasceu
   stroke.setAttribute('d', 'M' + event.offsetX + ' ' + event.offsetY + 'h.01');
-  $('ink').append(stroke);
+  ink.append(stroke);
+  document.body.classList.add('stroking'); // a caixa sai da frente enquanto o traço passa
+  changed();
+  ink.setPointerCapture(event.pointerId);
 };
-$('ink').onpointermove = event =>
+ink.onpointermove = event =>
   stroke?.setAttribute('d', stroke.getAttribute('d') + 'L' + event.offsetX + ' ' + event.offsetY);
-$('ink').onpointerup = $('ink').onpointercancel = () => {
+ink.onpointerup = ink.onpointercancel = () => {
   stroke = null;
+  document.body.classList.remove('stroking');
 };
-$('wish-draw').onclick = startDrawing;
-$('pen-done').onclick = stopDrawing;
-$('pen-undo').onclick = () => $('ink').lastElementChild?.remove();
+$('wish-draw').onclick = () => (isDrawing() ? stopDrawing() : startDrawing());
+$('wish-undo').onclick = () => {
+  ink.lastElementChild?.remove();
+  changed();
+};

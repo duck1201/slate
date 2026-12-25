@@ -127,6 +127,49 @@
 #menu.panel > button:is(:hover, :focus) {
   background: #fff;
 }
+#menu.panel li.done {
+  display: block;
+  margin-top: 4px;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+#menu.panel summary {
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--soft);
+  cursor: default;
+}
+#menu.panel summary:hover {
+  background: #2b2b2b;
+  color: var(--ink);
+}
+#menu.panel textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 200px;
+  margin: -1px 0;
+  padding: 4px 8px;
+  border: 1px solid #4a4a4a;
+  border-radius: 6px;
+  resize: none;
+  field-sizing: content;
+  background: var(--base);
+  color: var(--ink);
+  font: inherit;
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* sozinho no painel, ocupa a linha toda */
+#menu.panel > textarea {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+}
+#menu.panel textarea:focus {
+  outline: none;
+}
 #menu button kbd {
   margin-left: auto;
   padding-left: 20px;

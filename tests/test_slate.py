@@ -3,6 +3,7 @@ import http.client
 import io
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -14,6 +15,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import slate
+from app.covers import Covers
+from app.disk import Disk
+from app.exporting import draw_cover
 
 
 class Base(unittest.TestCase):
@@ -242,6 +246,112 @@ class RequestTest(Base):
         self.store.publish(self.page(), page_id=self.page_id, base=1, done=[1, 2])
         self.assertFalse(kept.exists())
 
+    def test_request_about_an_option_points_to_the_files_of_that_option(self):
+        sources = [self.page(f"<h1 id=t>{letter}</h1>", name=f"{letter}.html") for letter in "xy"]
+        self.store.offer(sources, ["", ""], page_id=self.page_id, base=1)
+        self.store.ask(self.page_id, 1, [{"pedido": "maior", "opcao": "b"}, {"pedido": "x", "opcao": "../.."}])
+        text = self.cli("pedidos", self.page_id)[1]
+        self.assertIn(f"arquivos da opção B (parta deles): {self.store.option_dir(self.page_id, 'b')}", text)
+        self.assertIn("onde: a opção toda", text)
+        self.assertEqual([item["opcao"] for item in self.store.requests(self.page_id)], ["b", ""])
+
+    def test_vague_request_brings_the_change_it_reacts_to(self):
+        self.store.publish(self.page(), page_id=self.page_id, base=1, note="Lista mais estreita")
+        self.store.ask(
+            self.page_id, 2, [{"pedido": "cara?", "seletor": "main", "lugar": "o vão: 148 px de largura, entre A e B"}]
+        )
+        text = self.cli("pedidos", self.page_id)[1]
+        self.assertIn("última mudança, 0 min antes (v2): Lista mais estreita", text)
+        self.assertIn("o vão: 148 px de largura, entre A e B", text)
+        self.assertIn("dentro de: main", text)
+
+    def test_something_from_one_page_can_be_handed_to_the_session_of_another(self):
+        other = self.store.publish(self.page("<img id=foto src=a.png>", title="Mouse"))[0]["id"]
+        (self.store.root / ".fotos").mkdir()
+        (self.store.root / ".fotos/0123456789abcdef.png").write_bytes(b"png")
+        wish = {
+            "pedido": "usa estas imagens",
+            "seletor": "#foto",
+            "html": '<img id="foto">',
+            "foto": "0123456789abcdef",
+        }
+        self.store.hand(other, 1, [wish], self.page_id)
+        self.assertEqual(self.store.requests(other), [])
+        text = self.cli("pedidos", self.page_id)[1]
+        for part in (
+            "PEDIDO 1: usa estas imagens",
+            'veio de outra página, "Mouse" (v1)',
+            f"arquivos dela: {self.store.version_dir(other)}",
+            str(self.store.photo_path(self.page_id, 1)),
+            'código: index.html:1  (id="foto")',
+        ):
+            self.assertIn(part, text)
+        self.store.hand(other, 1, [{"pedido": " "}], self.page_id)
+        self.assertIn("PEDIDO 2: (mandou só o material, sem comentário)", self.cli("pedidos", self.page_id)[1])
+        with self.assertRaises(slate.SlateError):
+            self.store.ask(self.page_id, 1, [{"pedido": " "}])
+        self.store.delete(other)
+        self.assertIn("usa estas imagens", self.cli("pedidos", self.page_id)[1])
+        with self.assertRaises(slate.NotFound):
+            self.store.hand(self.page_id, 1, [wish], other)
+
+    def test_one_request_carries_a_photo_of_each_screen(self):
+        folder, names = self.store.root / ".fotos", ["0" * 15 + digit for digit in "123"]
+        folder.mkdir()
+        for name in (names[0], names[2]):  # a do meio não saiu
+            (folder / f"{name}.png").write_bytes(name.encode())
+        elements = [{"seletor": "#a", "tela": "DPI"}, {"seletor": "#b", "tela": "Macros"}]
+        self.store.ask(
+            self.page_id, 1, [{"pedido": "juntos", "foto": names[0], "fotos": names[1:], "elementos": elements}]
+        )
+        kept = self.store.photos(self.page_id, self.store.requests(self.page_id)[0])
+        self.assertEqual([path.read_text() for path in kept], [names[0], names[2]])
+        text = self.cli("pedidos", self.page_id)[1]
+        self.assertIn("2 fotos, uma por tela", text)
+        for part in (*map(str, kept), "aba aberta: DPI", "aba aberta: Macros"):
+            self.assertIn(part, text)
+        self.store.finish(self.page_id, [1])
+        self.assertFalse(any(path.exists() for path in kept))
+
+    def test_new_version_never_shows_before_its_requests_are_done(self):
+        """O que a janela lê a cada aviso: versão nova com o pedido ainda aberto daria um aviso incompleto."""
+        self.store.ask(self.page_id, 1, [{"pedido": "um"}])
+        touch, seen = Disk.touch, []
+
+        def watched(disk):
+            touch(disk)
+            page = self.store.overview()[0]
+            seen.append((page["live"], page["pedidos"][0]["estado"]))
+
+        with mock.patch.object(Disk, "touch", watched):
+            self.store.publish(self.page(), page_id=self.page_id, base=1, done=[1])
+        self.assertEqual(seen[-1], (2, "feito"))
+        self.assertNotIn((2, "novo"), seen)
+
+    def test_forgotten_request_is_pointed_out_and_can_be_closed(self):
+        self.store.ask(self.page_id, 1, [{"pedido": "um"}, {"pedido": "dois"}])
+        self.cli("pedidos", self.page_id)
+        publish = ("publicar", self.page(), "--id", self.page_id, "--sem-abrir", "--base")
+        text = self.cli(*publish, "1", "--atende", "1")[1]
+        self.assertIn(f"ainda abertos: 2 (se já resolveu: slate feito {self.page_id} 2)", text)
+        self.assertEqual(self.cli("feito", self.page_id, "2")[0], 0)
+        self.assertEqual([item["feito_em"] for item in self.store.requests(self.page_id)], [2, 2])
+        self.assertNotIn("ainda abertos", self.cli(*publish, "2")[1])
+        self.assertEqual(self.cli("feito", self.page_id, "9")[0], 1)
+
+    def test_request_can_be_reworded_until_the_session_reads_it(self):
+        self.store.ask(self.page_id, 1, [{"pedido": "menor", "seletor": "#a"}])
+        self.store.reword(self.page_id, 1, "  bem menor ")
+        self.assertEqual(
+            [(i["pedido"], i["seletor"]) for i in self.store.requests(self.page_id)], [("bem menor", "#a")]
+        )
+        with self.assertRaises(slate.SlateError):
+            self.store.reword(self.page_id, 1, "  ")
+        self.assertIn("PEDIDO 1: bem menor", self.cli("pedidos", self.page_id)[1])
+        self.store.take_requests(self.page_id)
+        with self.assertRaisesRegex(slate.SlateError, "já leu"):
+            self.store.reword(self.page_id, 1, "tarde demais")
+
     def test_only_one_session_waits_per_page(self):
         self.wait()
         self.until_listening()
@@ -322,6 +432,62 @@ class OptionsTest(Base):
         self.assertEqual(self.cli("opcoes", self.page(), "--titulo", "Só uma")[0], 1)
 
 
+class QuestionTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.page_id = self.store.publish(self.page())[0]["id"]
+
+    def ask(self, *extra):
+        args = ("perguntar", self.page_id, "Qual espaço?", "--resposta", "Mais junto", "--resposta", "Como está")
+        return self.cli(*args, "--css", "ul{gap:4px}", "--css", "", *extra, "--sem-abrir")
+
+    def token(self):
+        return self.store.get(self.page_id)["question"]["token"]
+
+    def test_answer_reaches_the_session_with_what_was_seen(self):
+        self.assertEqual(self.ask("--onde", "ul")[0], 0)
+        self.assertEqual(self.store.overview()[0]["question"]["where"], "ul")
+        token = self.token()
+        self.store.answer(self.page_id, token, 0)
+        text = self.cli("pedidos", self.page_id)[1]
+        self.assertIn('RESPOSTA da pessoa a "Qual espaço?": Mais junto', text)
+        self.assertIn("aplique igual na fonte: ul{gap:4px}", text)
+        self.assertNotIn("ao publicar:", text)
+        self.assertEqual(self.cli("pedidos", self.page_id)[1].strip(), "nenhum pedido aberto")
+        with self.assertRaisesRegex(slate.NotFound, "já foi respondida"):
+            self.store.answer(self.page_id, token, 1)
+
+    def test_person_can_write_or_leave_the_decision(self):
+        self.ask()
+        self.store.answer(self.page_id, self.token(), text=" no meio dos dois ")
+        self.assertIn('a "Qual espaço?": no meio dos dois', self.cli("pedidos", self.page_id)[1])
+        self.ask()
+        self.store.answer(self.page_id, self.token())
+        self.assertIn('espaço?": decida você', self.cli("pedidos", self.page_id)[1])
+
+    def test_question_leaves_with_a_new_version_or_when_withdrawn(self):
+        self.ask()
+        self.cli("perguntar", self.page_id, "--retirar")
+        self.assertNotIn("question", self.store.get(self.page_id))
+        self.ask()
+        self.store.publish(self.page(), page_id=self.page_id, base=1)
+        self.assertNotIn("question", self.store.get(self.page_id))
+
+    def test_malformed_questions_are_refused(self):
+        for text, answers, styles in (
+            ("", ["a", "b"], []),
+            ("Qual?", ["a"], []),
+            ("Qual?", ["a", "a"], []),
+            ("Qual?", list("abcde"), []),
+            ("Qual?", ["a", "b"], ["x{}"]),
+        ):
+            with self.subTest(text=text, answers=answers), self.assertRaises(slate.SlateError):
+                self.store.question(self.page_id, text, answers, styles)
+        self.ask()
+        with self.assertRaises(slate.SlateError):
+            self.store.answer(self.page_id, self.token(), 7)
+
+
 class EditTextTest(Base):
     def edit(self, body, before, after):
         page = self.store.publish(self.page(body))[0]
@@ -386,6 +552,25 @@ class SaveTest(Base):
         with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(self.tmp / "dados")}):
             self.assertEqual(self.cli("instalar")[0], 0)
         self.assertIn("StartupWMClass=slate", (self.tmp / "dados/applications/slate.desktop").read_text("utf-8"))
+        self.assertIn("<svg", (self.tmp / "dados/icons/hicolor/scalable/apps/slate.svg").read_text("utf-8"))
+
+
+class CoverTest(Base):
+    def test_each_page_gets_one_small_cover_of_its_current_version(self):
+        page_id = self.store.publish(self.page("<h1>Capa</h1>"))[0]["id"]
+        covers = Covers(self.store, draw_cover)
+        self.assertFalse(covers.ready(self.store.get(page_id)))
+        covers.make(page_id, 1)
+        head = covers.path(page_id, 1).read_bytes()[:24]
+        self.assertEqual((head[1:4], int.from_bytes(head[16:20]), int.from_bytes(head[20:24])), (b"PNG", 112, 76))
+        self.assertTrue(covers.ready(self.store.get(page_id)))
+        self.store.publish(self.page("<h1>Nova</h1>"), page_id=page_id, base=1)
+        covers.make(page_id, 1)  # atrasada: a página já andou
+        covers.make(page_id, 2)
+        self.assertEqual([path.name for path in covers.folder.iterdir()], [f"{page_id}-2.png"])
+        shutil.rmtree(self.store.root / page_id)
+        covers.forget_old()
+        self.assertEqual(list(covers.folder.iterdir()), [])
 
 
 class ProjectTest(Base):

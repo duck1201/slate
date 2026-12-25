@@ -7,11 +7,13 @@
   border: solid var(--line);
   border-width: 1px 0 0 1px;
   border-top-left-radius: 10px;
+  background: var(--base);
   overflow: hidden;
 }
+/* a borda sai da tela junto com a página, em vez de sumir no meio do movimento */
 body.closed #stage {
-  border-left: 0;
-  border-radius: 0;
+  margin-left: -1px;
+  border-top-left-radius: 0;
 }
 .slot {
   position: absolute;

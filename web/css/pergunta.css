@@ -1,0 +1,119 @@
+/* pergunta do Claude: mesma caixa do pedido, sem tomar o foco nem a tela */
+#question {
+  position: fixed;
+  z-index: 2;
+  width: min(340px, calc(100vw - 24px));
+  padding: 0 14px 10px; /* tudo começa nesta margem: textos e caixas */
+  border-radius: 12px;
+  background: var(--float);
+  box-shadow:
+    0 0 0 1px #3a3a3a,
+    0 16px 40px #000c;
+  transition:
+    opacity 160ms var(--ease),
+    transform 160ms var(--ease),
+    display 160ms allow-discrete;
+}
+#question[hidden] {
+  opacity: 0;
+  transform: scale(0.98);
+  pointer-events: none;
+}
+@starting-style {
+  #question {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+/* pedindo mudança, a vez é da pessoa: a pergunta espera */
+body.asking #question {
+  display: none;
+}
+#question .top {
+  display: flex;
+  align-items: center;
+  margin-right: -6px;
+  padding-top: 8px;
+  cursor: grab;
+}
+#question .top:active {
+  cursor: grabbing;
+}
+#question .top b {
+  color: var(--light);
+  font-weight: 600;
+}
+#question .top span {
+  flex: 1;
+}
+#question p {
+  margin: 0;
+}
+#question #question-text {
+  padding-bottom: 10px;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+#question-answers {
+  display: grid;
+  gap: 4px;
+}
+#question-answers button {
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: 7px;
+  background: var(--pick);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#question-answers button:is(:hover, :focus-visible) {
+  background: var(--ink);
+  color: var(--base);
+  outline: none;
+}
+#question #question-try {
+  padding-top: 6px;
+  color: var(--faint);
+  font-size: 12px;
+}
+#question .own {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+#question-own {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--base);
+  -webkit-user-select: text;
+  user-select: text;
+}
+#question-own::placeholder {
+  color: var(--faint);
+}
+#question-own:focus {
+  border-color: #4a4a4a;
+  outline: none;
+}
+#question .own .act {
+  height: 32px;
+  background: var(--pick);
+  color: var(--ink);
+}
+#question-any {
+  margin-top: 6px;
+  padding: 0;
+}
+#asked {
+  padding: 0 9px;
+  background: var(--pick);
+  color: var(--light);
+}
+#question-any:hover {
+  background: none;
+}

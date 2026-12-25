@@ -9,6 +9,7 @@ from .errors import SlateError
 from .notes import Notes
 from .presence import Presence
 from .publishing import Options, Publisher
+from .questions import Questions
 from .requests import RequestBox
 from .shelf import Shelf
 
@@ -26,19 +27,23 @@ class Store:
         shelf = Shelf(disk)
         requests, notes, presence = RequestBox(shelf), Notes(shelf), Presence(shelf)
         publisher = Publisher(shelf, requests)
-        options = Options(publisher)
+        options, questions = Options(publisher), Questions(shelf, requests)
 
-        self.root, self.signature = disk.root, disk.signature
+        self.disk, self.root, self.signature = disk, disk.root, disk.signature
         self.get, self.list, self.trashed = shelf.get, shelf.list, shelf.trashed
         self.delete, self.recover, self.export = shelf.delete, shelf.recover, shelf.export
+        self.folder = shelf.folder
         self.version_dir, self.option_dir, self._write_meta = shelf.version_dir, shelf.option_dir, shelf.write
         self.requests, self.ask, self.take_requests = requests.list, requests.ask, requests.take
-        self.dismiss, self.reclaim, self.photo_path = requests.dismiss, requests.reclaim, requests.photo_path
+        self.dismiss, self.reclaim, self.reword = requests.dismiss, requests.reclaim, requests.reword
+        self.hand = requests.hand
+        self.photo_path, self.photos, self.finish = requests.photo_path, requests.photos, requests.finish
         self.memory, self.remember = notes.memory, notes.remember
         self.drafts, self.keep_drafts = notes.drafts, notes.keep_drafts
         self.listening, self.listeners, self.listen = presence.listening, presence.listeners, presence.listen
         self.publish, self.restore, self.edit_text = publisher.publish, publisher.restore, publisher.edit_text
         self.offer, self.choose = options.offer, options.choose
+        self.question, self.withdraw, self.answer = questions.ask, questions.withdraw, questions.answer
 
     def overview(self):
         """Todas as páginas com o que está pendurado nelas, para a janela. Um arquivo ruim não esconde as outras."""

@@ -18,7 +18,7 @@
   --faint: #808080;
   --light: #e9c383;
   --danger: #f28b82;
-  --side: 256px;
+  --side: 272px;
   --mid: calc(50% + var(--side) / 2);
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
 }

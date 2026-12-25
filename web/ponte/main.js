@@ -5,6 +5,8 @@ import { fieldState, fill } from './fields.js';
 import { remembered } from './memory.js';
 import './picker.js';
 import './editing.js';
+import './keys.js';
+import './question.js';
 
 on('estado?', () => say({ tipo: 'estado', ...scrollState(), campos: fieldState() }));
 on('restaurar', data => {

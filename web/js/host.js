@@ -24,6 +24,7 @@ class GtkWindow {
   canPhotograph = true;
   canReopen = true;
   #waiting = null;
+  #queue = Promise.resolve();
   #timer = 0;
   #over = false;
 
@@ -37,8 +38,12 @@ class GtkWindow {
     document.dispatchEvent(new Event('janela'));
   }
 
-  /* devolve o nome da foto, ou vazio: sem foto o pedido segue do mesmo jeito */
+  /* devolve o nome da foto, ou vazio: sem foto o pedido segue do mesmo jeito. Uma de cada vez */
   photograph(box) {
+    this.#queue = this.#queue.then(() => this.#shoot(box));
+    return this.#queue;
+  }
+  #shoot(box) {
     return new Promise(resolve => {
       this.#waiting = resolve;
       this.#timer = setTimeout(() => this.photographed(''), 700);

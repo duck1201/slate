@@ -9,6 +9,7 @@ from pathlib import Path
 from .errors import NotFound, SlateError
 
 ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+OPTION_KEYS = "abcd"
 PAGE_KEYS = {"id", "title", "live", "updated", "versions"}
 
 

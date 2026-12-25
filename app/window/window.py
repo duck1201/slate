@@ -5,8 +5,9 @@ import re
 from pathlib import Path
 
 from .. import toolkit
+from ..covers import Covers
 from ..desktop import free_name
-from ..exporting import export_file
+from ..exporting import draw_cover, export_file
 from ..server import Server
 from .camera import Camera
 from .dragging import BarDrag
@@ -44,7 +45,7 @@ class SlateWindow:
         self.kit, self.store, self.state = kit, store, load_window_state(store)
         self.full = False
         self.reopen = None  # página em que a janela deve voltar, já com o programa novo
-        self.server = Server(store, export=export_file).start()
+        self.server = Server(store, export=export_file, covers=Covers(store, draw_cover).start()).start()
         self.view = self._build_view()
         self.window = self._build_window(application)
         self.bar = BarDrag(kit, self.window, self.view, pressed=lambda: self.call("closeMenu"))

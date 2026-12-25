@@ -3,7 +3,6 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-right: 4px;
   padding: 0 11px 0 8px;
   background: var(--pick);
   color: var(--ink);
@@ -12,11 +11,8 @@
   background: #303030;
 }
 #ask[aria-pressed='true'] {
-  background: var(--light);
-  color: #1a1408;
-}
-#requests.waiting {
-  color: var(--light);
+  background: none;
+  box-shadow: inset 0 0 0 1px #4a4a4a;
 }
 #composer {
   position: fixed;
@@ -39,6 +35,16 @@
 }
 #composer.now {
   transition: none;
+}
+body.stroking #composer {
+  opacity: 0.2;
+  pointer-events: none;
+}
+#composer .top {
+  cursor: grab;
+}
+#composer .top:active {
+  cursor: grabbing;
 }
 @starting-style {
   #composer {
@@ -96,11 +102,28 @@
 #composer textarea:focus {
   outline: none;
 }
+#composer .to {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 14px 6px;
+  font-size: 12px;
+}
+#wish-to {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 0;
+  color: var(--soft);
+}
+#wish-to:hover {
+  color: var(--ink);
+}
 #wish-status {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 7px;
-  margin: 2px 14px 6px;
+  margin: 0;
   color: var(--faint);
   font-size: 12px;
 }
@@ -151,7 +174,7 @@
   color: var(--base);
 }
 #composer :is(.icon, .act:not(.main)):hover,
-#hint button:hover {
+#hint .act:not(.main):hover {
   background: #303030;
 }
 /* rabisco */

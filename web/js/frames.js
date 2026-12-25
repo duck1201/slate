@@ -13,7 +13,13 @@ const reveals = new WeakMap(),
 
 export const shown = slot => $(slot).querySelector('iframe:not(.loading, .leaving)');
 export const tellFrame = (frame, data) => frame?.contentWindow?.postMessage({ slate: data }, '*');
-export const tellPage = data => tellFrame(shown('slot'), data);
+/* o quadro com que a pessoa está lidando: a página, ou a opção vista de perto no lugar dela */
+let front = null;
+export const setFront = frame => {
+  front = frame;
+};
+export const mainFrame = () => (front?.isConnected ? front : shown('slot'));
+export const tellPage = data => tellFrame(mainFrame(), data);
 export const onMessage = (type, handler) => handlers.set(type, handler);
 /* uma página nova assumiu a tela principal: quem tinha algo desenhado nela refaz */
 export const onArrival = handler => arrivals.push(handler);
@@ -38,11 +44,34 @@ addEventListener('message', event => {
   if (!data || typeof data !== 'object') return;
   const frame = [...$('stage').querySelectorAll('iframe')].find(item => item.contentWindow === event.source);
   if (!frame) return;
-  if (data.tipo === 'pronto') return void reveals.get(frame)?.();
+  if (data.tipo === 'pronto') {
+    const reveal = reveals.get(frame);
+    if (reveal) reveal();
+    else if (frame === mainFrame()) arrivals.forEach(handler => handler()); // uma opção que acabou de carregar
+    return;
+  }
   const waiting = answers.get(frame);
   if (waiting?.reply === data.tipo) return waiting.done(data);
-  handlers.get(data.tipo)?.(data, frame, frame === shown('slot'));
+  handlers.get(data.tipo)?.(data, frame, frame === mainFrame());
 });
+
+/* algo por cima do quadro recebeu a roda do mouse: quem rola é o que está embaixo */
+export const frameAt = event =>
+  document.elementsFromPoint(event.clientX, event.clientY).find(item => item.localName === 'iframe');
+export function rollUnder(event) {
+  event.preventDefault();
+  const frame = frameAt(event);
+  if (!frame) return;
+  const box = frame.getBoundingClientRect(),
+    zoom = frame.offsetWidth / box.width;
+  tellFrame(frame, {
+    tipo: 'rolar-por',
+    x: (event.clientX - box.left) * zoom,
+    y: (event.clientY - box.top) * zoom,
+    dx: event.deltaX,
+    dy: event.deltaY,
+  });
+}
 onMessage('rolou', (data, frame) => {
   if (state.comparing !== null)
     tellFrame(shown(frame.parentElement.id === 'slot' ? 'old-slot' : 'slot'), {

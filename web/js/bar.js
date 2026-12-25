@@ -21,6 +21,7 @@ onRender(page => {
 });
 
 $('toggle').onclick = () => shortcut('lista');
+$('help-open').onclick = () => shortcut('ajuda');
 $('ask').onclick = () => shortcut('pedir');
 $('more').onclick = event =>
   openMenu(
@@ -29,7 +30,7 @@ $('more').onclick = event =>
       menuItem('Recarregar', () => shortcut('recarregar'), false, 'Ctrl R'),
       menuItem('Tela cheia', () => shortcut('cheia'), false, 'F11'),
       menuItem('Ajuda e atalhos', () => shortcut('ajuda'), false, 'F1'),
-      ...pageMenu(current()),
+      ...pageMenu(current(), $('more')),
     ],
     event,
   );

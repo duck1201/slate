@@ -1,15 +1,16 @@
 /* Os pedidos de uma página: rascunhos, enviados e o painel que mostra os dois. */
-import { $, make } from '../dom.js';
+import { $, make, icon, shorten } from '../dom.js';
 import { act } from '../api.js';
 import { toast, guard } from '../notices.js';
 import { current, find, render, onRender } from '../state.js';
 import { tellPage } from '../frames.js';
 import { openMenu, closeMenu, menuOf } from '../menus.js';
 
+let showDone = false; // a pessoa abriu os feitos
 const drafts = new Map(); // id da página: pedidos escritos e não enviados
 export const draftsOf = id => drafts.get(id) || [];
-/* escolher uma opção só avisa a sessão: não é pedido */
-export const asked = page => (page.pedidos || []).filter(item => item.tipo !== 'escolha');
+/* escolher uma opção ou responder só avisa a sessão: não é pedido */
+export const asked = page => (page.pedidos || []).filter(item => !item.tipo);
 
 export function loadDrafts(pages) {
   for (const page of pages) if (page.rascunhos?.length) drafts.set(page.id, page.rascunhos);
@@ -21,26 +22,29 @@ export function setDrafts(id, items) {
 }
 export const addDraft = (id, wish) => setDrafts(id, [...draftsOf(id), wish]);
 
+/* cada leva tem uma versão e um destino: a sessão desta página ou a de outra */
 export const sendDrafts = guard(async () => {
   const page = current(),
     items = draftsOf(page.id);
   if (!items.length) return;
-  let reply;
-  for (const numero of new Set(items.map(item => item.versao))) {
-    reply = await act(page.id, 'pedir', { numero, pedidos: items.filter(item => item.versao === numero) });
+  let reply, para;
+  for (const pedidos of Object.values(Object.groupBy(items, item => item.versao + ' ' + (item.para || '')))) {
+    para = pedidos[0].para || '';
+    reply = await act(page.id, 'pedir', { numero: pedidos[0].versao, pedidos, para });
     setDrafts(
       page.id,
-      draftsOf(page.id).filter(item => item.versao !== numero),
+      draftsOf(page.id).filter(item => !pedidos.includes(item)),
     );
     keepRequests(page.id, reply.pedidos);
   }
   render();
-  if (reply.ouvindo)
-    toast(items.length > 1 ? items.length + ' pedidos enviados ao Claude' : 'Pedido enviado ao Claude');
+  const target = find(para) || page,
+    where = para ? 'Enviado para a sessão de “' + shorten(target.title, 30) + '”' : 'Pedido enviado ao Claude';
+  if (reply.ouvindo) toast(items.length > 1 ? items.length + ' pedidos enviados ao Claude' : where);
   else
     toast('Guardado. Nenhuma sessão está esperando', {
       label: 'Copiar mensagem para o Claude',
-      action: guard(() => navigator.clipboard.writeText('Atenda os pedidos da página ' + page.id + ' no Slate')),
+      action: guard(() => navigator.clipboard.writeText('Atenda os pedidos da página ' + target.id + ' no Slate')),
     });
 });
 /* a lista pode ter sido relida enquanto a resposta vinha: vale o objeto que está em uso */
@@ -49,14 +53,44 @@ function keepRequests(id, items) {
   if (page) page.pedidos = items;
 }
 
-const elementsOf = item => item.elementos || [item, ...(item.mais || [])]; // rascunho ou já enviado
+/* rascunho ou já enviado. O que veio de outra página não tem o que contornar nesta */
+const elementsOf = item => (item.origem ? [] : item.elementos || [item, ...(item.mais || [])]);
 function about(item) {
+  if (item.origem) return ' · Veio de “' + shorten(item.origem.title, 40) + '”';
+  if (item.para) return ' · Para “' + shorten(find(item.para)?.title || 'outra página', 40) + '”';
   const count = elementsOf(item).length;
   return count > 1 ? ' · ' + count + ' elementos' : item.trecho ? ' · “' + item.trecho.slice(0, 60) + '”' : '';
 }
-function row(item, status, label, action) {
-  const line = make('li', {}, make('p', {}, item.pedido, make('small', {}, status + about(item))));
-  if (label) line.append(make('button', { onclick: action }, label));
+/* o texto vira campo no próprio lugar. Sair dele salva; só o Esc desiste */
+function rewrite(line, item, save) {
+  const field = make('textarea', { value: item.pedido, maxLength: 4000, ariaLabel: 'Texto do pedido' });
+  let open = true;
+  const end = keep => {
+    if (!open) return;
+    open = false;
+    const text = field.value.trim();
+    field.remove(); // antes de redesenhar: o painel não se refaz com um campo aberto
+    if (keep && text && text !== item.pedido) save(text);
+    else render();
+  };
+  field.onblur = () => end(true);
+  field.onkeydown = event => {
+    event.stopPropagation(); // Esc aqui desiste do texto, não fecha o painel
+    if (event.isComposing || !(event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey))) return;
+    event.preventDefault();
+    end(event.key === 'Enter');
+  };
+  line.replaceChildren(field);
+  field.focus();
+  field.select();
+}
+function row(item, status, { save, label, drop } = {}) {
+  const line = make('li', {}, make('p', {}, item.pedido || 'Sem comentário', make('small', {}, status + about(item))));
+  if (drop) line.append(make('button', { onclick: drop }, label));
+  if (save)
+    line.append(
+      make('button', { onclick: () => rewrite(line, item, save), title: 'Mudar o texto do pedido' }, 'Editar'),
+    );
   line.onpointerenter = () =>
     tellPage({
       tipo: 'destacar',
@@ -69,6 +103,21 @@ function row(item, status, label, action) {
   return line;
 }
 
+const rewriteDraft = (page, item) => pedido => {
+  setDrafts(
+    page.id,
+    draftsOf(page.id).map(other => (other === item ? { ...item, pedido } : other)),
+  );
+  render();
+};
+const rewriteSent = (page, item) =>
+  guard(async pedido => {
+    try {
+      keepRequests(page.id, (await act(page.id, 'reescrever', { numero: item.n, pedido })).pedidos);
+    } finally {
+      render();
+    }
+  });
 const drop = (page, item) => () => {
   const before = draftsOf(page.id);
   setDrafts(
@@ -116,10 +165,25 @@ function panel(page) {
   const list = make(
     'ul',
     {},
-    ...waiting.map(item => row(item, 'Ainda não enviado', 'Tirar', drop(page, item))),
-    ...open.map(item => row(item, status(item), 'Descartar', discard(page, item))),
-    ...done.map(item => row(item, 'Feito na v' + item.feito_em)),
+    ...waiting.map(item =>
+      row(item, 'Ainda não enviado', { save: rewriteDraft(page, item), label: 'Tirar', drop: drop(page, item) }),
+    ),
+    ...open.map(item =>
+      row(item, status(item), {
+        save: item.estado === 'novo' && rewriteSent(page, item), // depois de lido, a mudança não chegaria ao Claude
+        label: 'Descartar',
+        drop: discard(page, item),
+      }),
+    ),
   );
+  /* o que já foi resolvido sai da frente, mas dá para conferir */
+  const past = make(
+    'details',
+    { open: showDone, ontoggle: event => (showDone = event.target.open) },
+    make('summary', {}, done.length > 1 ? 'Últimos ' + done.length + ' feitos' : '1 feito'),
+    make('ul', {}, ...done.map(item => row(item, 'Feito na v' + item.feito_em))),
+  );
+  if (done.length) list.append(make('li', { className: 'done' }, past));
   return waiting.length
     ? [
         list,
@@ -151,7 +215,10 @@ onRender(page => {
     : open
       ? open + (open > 1 ? ' pedidos abertos' : ' pedido aberto')
       : 'Pedidos';
+  chip.append(icon('down'));
+  $('send').hidden = !waiting;
   if (!menuOf(chip)) return;
+  if ($('menu').querySelector('textarea')) return; // no meio de uma edição
   if (any) $('menu').replaceChildren(...panel(page));
   else closeMenu();
 });

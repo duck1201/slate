@@ -20,5 +20,5 @@ export const narrow = matchMedia('(max-width: 720px)');
 export const calm = matchMedia('(prefers-reduced-motion: reduce)');
 export const EASE = 'cubic-bezier(.23, 1, .32, 1)';
 /* uma volta só de layout: o elemento já está no lugar final e o movimento é só transform e opacity */
-export const move = (node, from, ms = 200) =>
-  calm.matches ? null : node.animate([from, { transform: 'none', opacity: 1 }], { duration: ms, easing: EASE });
+export const move = (node, from, ms = 200, easing = EASE) =>
+  calm.matches ? null : node.animate([from, { transform: 'none', opacity: 1 }], { duration: ms, easing });

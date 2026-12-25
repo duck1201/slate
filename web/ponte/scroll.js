@@ -73,5 +73,8 @@ on('rolar', data => {
   quietUntil = performance.now() + 150; // não devolve o próprio movimento
   go(window, scrollX, data.parte * span());
 });
-on('posicao?', report);
+on('posicao?', () => {
+  reporting = true; // há traço na tela: daqui em diante ele acompanha
+  report();
+});
 on('rolar-por', ({ x, y, dx, dy }) => scrollerAt(x, y, dy > 0).scrollBy({ left: dx, top: dy, behavior: 'instant' }));

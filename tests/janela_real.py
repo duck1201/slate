@@ -23,6 +23,12 @@ INNER = (
 )
 
 
+SCREENS = """<!doctype html><title>Telas</title><style>body{margin:0;background:#0d0d0d;color:#eee}[hidden]{display:none}
+  button,h2{position:fixed;left:40px;width:200px;height:40px;margin:0} #um{top:20px} #dois{top:80px;} h2{top:200px;font-size:30px}</style>
+  <button id=um aria-current=page>Um</button><button id=dois>Dois</button><h2 id=a>Primeira</h2><h2 id=b hidden>Segunda</h2>
+  <script>dois.onclick = () => { a.hidden = true; b.hidden = false; }</script>"""
+
+
 def host(root, page_id, box):
     """Roda a janela normal e, ao lado, avalia o JavaScript que chegar na pasta 'box'."""
     import gi
@@ -226,6 +232,22 @@ def drive(folder):
             0,
             desk.js("return Math.round(300 - 44 - document.querySelector('#ink path').getBoundingClientRect().top)"),
         ]
+        # riscar com o mouse e, sem clicar em nada, escrever com o teclado na mesma caixa
+        desk.point(700, 420)
+        desk.input("NotifyPointerButton", "(ib)", 0x110, True)
+        desk.point(820, 470)
+        desk.input("NotifyPointerButton", "(ib)", 0x110, False)
+        shift = 0xFFE1  # o GNOME só cria o teclado virtual na primeira tecla, e ela se perde
+        for key in (shift, ord("o"), ord("i")):
+            for down in (True, False):
+                desk.input("NotifyKeyboardKeysym", "(ub)", key, down)
+                time.sleep(0.05)
+        time.sleep(0.4)
+        both = desk.js(
+            "return document.getElementById('wish').value === 'oi' && !document.getElementById('composer').hidden"
+            " && document.querySelectorAll('#ink path').length === 2"
+        )
+        results["desenhar e escrever no mesmo pedido"] = [0, 100 if both else 0]
         desk.js("stopDrawing(); stopAsking()")
         reset()
         rolls("lista", "return document.getElementById('list').scrollTop", 130, 500)
@@ -244,6 +266,35 @@ def drive(folder):
         store.offer([source] * 3, page_id=page_id, base=store.get(page_id)["live"])
         time.sleep(1.5)
         rolls("opções", frame("document.querySelector('.option iframe')"), 420, 500)
+        # marcar em duas telas com Ctrl e enviar um pedido só, com uma foto de cada
+        screens = publish("Telas", SCREENS)["id"]
+        time.sleep(0.6)
+        desk.js(f"await visit('{screens}')")
+        time.sleep(1)
+        left, top = desk.js("const r = document.getElementById('stage').getBoundingClientRect(); return [r.x, r.y]")
+
+        def press(x, y, ctrl=False):
+            desk.point(left + x, top + y)
+            if ctrl:
+                desk.input("NotifyKeyboardKeysym", "(ub)", 0xFFE3, True)
+                time.sleep(0.1)
+            desk.click()
+            if ctrl:
+                desk.input("NotifyKeyboardKeysym", "(ub)", 0xFFE3, False)
+            time.sleep(0.5)
+
+        desk.js("shortcut('pedir')")
+        time.sleep(0.3)
+        press(100, 220, ctrl=True)
+        press(100, 100)
+        press(100, 220, ctrl=True)
+        desk.js("document.getElementById('hint-done').click()")
+        time.sleep(0.4)
+        desk.js("document.getElementById('wish').value = 'juntas'; document.getElementById('composer').requestSubmit()")
+        time.sleep(1.5)
+        sent = store.requests(screens)
+        photos = {path.read_bytes() for path in store.photos(screens, sent[0])} if sent else set()
+        results["uma foto por tela"] = [0, 100 if len(photos) == 2 and len(sent[0]["mais"]) == 1 else len(photos)]
     finally:
         desk.close()
     print("RESULTADO " + json.dumps(results, ensure_ascii=False))

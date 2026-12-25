@@ -1,5 +1,6 @@
 /* Um elemento contado para quem vai mexer no código dele. */
 import { path, textOf } from './dom.js';
+import { isPlace, nodeOf } from './places.js';
 
 const MAX_HTML = 1500;
 const KINDS = [
@@ -16,21 +17,25 @@ const KINDS = [
 ];
 const BLOCKS = 'div, section, article, button, input, svg, img, p, li';
 const HEADINGS = 'h1, h2, h3, h4';
-const TABS = '[aria-current]:not([aria-current=false]), [role=tab][aria-selected=true]';
+const TABS = '[aria-current]:not([aria-current=false], [aria-current=step]), [role=tab][aria-selected=true]';
+const PRESSED = '[aria-pressed=true], [role=radio][aria-checked=true]';
 const PLAIN = /^(none|normal|auto|static|visible|start|0px|0px 0px|rgba\(0, 0, 0, 0\)|normal normal)$/;
 
 export function kindOf(element) {
+  if (isPlace(element)) return element.kind;
   const known = KINDS.find(([selector]) => element.matches(selector));
   if (known) return known[1];
   return textOf(element) && !element.querySelector(BLOCKS) ? 'Texto' : 'Área';
 }
 export function nameOf(element) {
+  if (isPlace(element)) return element.words.name;
   const text = textOf(element),
     title = element.querySelector(HEADINGS);
   return (element.getAttribute('aria-label') || (text.length <= 60 ? text : title ? textOf(title) : '')).slice(0, 80);
 }
 /* texto puro, sem outro elemento dentro: dá para trocar direto na tela */
 export const editable = element => {
+  if (isPlace(element)) return false;
   const text = textOf(element);
   return (
     Boolean(text) &&
@@ -49,6 +54,13 @@ function markup(element) {
   const html = copy.outerHTML.replace(/\s+/g, ' ').replace(/(src|href)="data:[^"]{80,}"/g, '$1="data:…"');
   return html.length > MAX_HTML ? html.slice(0, MAX_HTML - 20) + '… (cortado)' : html;
 }
+const tidy = value =>
+  value
+    .replace(/\d+\.\d+px/g, size => Math.round(parseFloat(size) * 10) / 10 + 'px')
+    .replace(
+      /rgb\((\d+), (\d+), (\d+)\)/g,
+      (_, r, g, b) => '#' + [r, g, b].map(n => (+n).toString(16).padStart(2, '0')).join(''),
+    );
 /* só o estilo que foge do padrão */
 function looks(element) {
   const style = getComputedStyle(element),
@@ -58,7 +70,8 @@ function looks(element) {
   const font = [style.fontWeight, style.fontSize + '/' + style.lineHeight, style.fontFamily.split(',')[0]].join(' ');
   const rest = names
     .map(name => [name, style.getPropertyValue(name)])
-    .filter(([, value]) => value && !PLAIN.test(value));
+    .filter(([, value]) => value && !PLAIN.test(value))
+    .map(([name, value]) => [name, tidy(value)]);
   return ['font: ' + font, ...rest.map(pair => pair.join(': '))].join('; ').slice(0, 500);
 }
 function measure(element) {
@@ -66,31 +79,52 @@ function measure(element) {
     [width, height, x, y] = [box.width, box.height, box.left + scrollX, box.top + scrollY].map(Math.round);
   return width + '×' + height + ' em x ' + x + ', y ' + y;
 }
-export const describe = element => ({
-  seletor: path(element),
-  trecho: textOf(element).slice(0, 300),
-  html: markup(element),
-  especie: kindOf(element),
-  medida: measure(element),
-  estilo: looks(element),
-});
+export function describe(item) {
+  const element = nodeOf(item),
+    place = isPlace(item);
+  return {
+    seletor: path(element),
+    trecho: place ? '' : textOf(element).slice(0, 300),
+    html: place ? element.cloneNode(false).outerHTML.slice(0, MAX_HTML) : markup(element),
+    especie: kindOf(item),
+    medida: measure(item),
+    estilo: looks(element),
+    lugar: place ? item.words.detail : '',
+  };
+}
+
+/* há outra coisa por cima dele: a pessoa não está vendo */
+function covered(element) {
+  const box = element.getBoundingClientRect(),
+    top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return Boolean(top) && !top.contains(element) && !element.contains(top);
+}
+const seenNames = (selector, size, most) =>
+  [...document.querySelectorAll(selector)]
+    .filter(item => item.checkVisibility() && !covered(item))
+    .map(item => textOf(item).slice(0, size))
+    .filter(Boolean)
+    .slice(0, most)
+    .join(', ');
+export const tabs = () => seenNames(TABS, 40, 3);
 
 /* em que pé a página estava: aba aberta, título acima do elemento, tamanho da tela e rolagem */
-export function context(element) {
-  const tabs = [...document.querySelectorAll(TABS)]
-    .map(item => textOf(item).slice(0, 40))
-    .filter(Boolean)
-    .slice(0, 3);
+export function context(item) {
+  const element = nodeOf(item),
+    open = tabs(),
+    pressed = seenNames(PRESSED, 30, 6);
   const above = [...document.querySelectorAll(HEADINGS)]
     .filter(
       title =>
-        title.offsetParent &&
+        title.checkVisibility() &&
+        !covered(title) &&
         title !== element &&
         title.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING,
     )
     .at(-1);
   return [
-    tabs.length && 'aba aberta: ' + tabs.join(', '),
+    open && 'aba aberta: ' + open,
+    pressed && 'ligado: ' + pressed,
     above && 'abaixo do título “' + textOf(above).slice(0, 60) + '”',
     'tela ' + innerWidth + '×' + innerHeight,
     scrollY > 0 && 'rolada ' + Math.round(scrollY) + 'px',

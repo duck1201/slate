@@ -16,7 +16,8 @@ let shown = { chosen: [], hovered: null },
   drawn = '',
   watching = 0;
 
-const elements = () => [...new Set([...shown.chosen, shown.hovered])].filter(item => item?.isConnected);
+/* o que está noutra tela não tem onde ser contornado, mas volta a ter quando ela volta */
+const elements = () => [...new Set([...shown.chosen, shown.hovered])].filter(item => item?.checkVisibility());
 const places = list =>
   list
     .map(item => {
@@ -57,10 +58,10 @@ function placeTag(element) {
 function draw() {
   const list = elements();
   drawn = places(list);
-  if (!list.length) return host.remove();
+  if (!shown.chosen.length && !shown.hovered) return host.remove();
   if (!host.isConnected) document.documentElement.append(host);
   shade.replaceChildren(...list.map(frameOf));
-  if (shown.hovered?.isConnected) {
+  if (list.includes(shown.hovered)) {
     placeTag(shown.hovered);
     shade.append(tag);
   }

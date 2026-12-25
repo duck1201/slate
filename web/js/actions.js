@@ -5,6 +5,7 @@ import { toast, guard } from './notices.js';
 import { state, seen, currentId, render, leave } from './state.js';
 import { menuItem } from './menus.js';
 import { refresh, visit } from './updates.js';
+import { handOver } from './asking/recipient.js';
 
 const saveAs = (page, formato, name) =>
   guard(async () => {
@@ -41,7 +42,9 @@ const remove = page =>
     });
   });
 
-export const pageMenu = page => [
+/* owner: o botão que abriu o menu, onde abre também a escolha da sessão */
+export const pageMenu = (page, owner) => [
+  ...(state.pages.length > 1 ? [menuItem('Mandar para outra sessão', () => handOver(page, owner))] : []),
   menuItem('Salvar como PDF', saveAs(page, 'pdf', 'PDF')),
   menuItem('Salvar como imagem', saveAs(page, 'png', 'imagem')),
   menuItem(

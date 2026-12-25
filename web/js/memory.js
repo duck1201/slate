@@ -2,7 +2,7 @@
 import { read, act } from './api.js';
 import { guard } from './notices.js';
 import { state } from './state.js';
-import { onMessage, tellFrame } from './frames.js';
+import { onMessage, shown, tellFrame } from './frames.js';
 
 onMessage(
   'memoria?',
@@ -14,8 +14,8 @@ onMessage(
 /* só a versão atual, na tela principal, escreve: uma antiga não pode apagar o que a nova guardou */
 onMessage(
   'guardar',
-  guard(async (data, frame, main) => {
-    if (main && state.pinned === null && data.dados && typeof data.dados === 'object')
+  guard(async (data, frame) => {
+    if (frame === shown('slot') && state.pinned === null && data.dados && typeof data.dados === 'object')
       await act(frame.dataset.page, 'memoria', data.dados);
   }),
 );

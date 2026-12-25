@@ -4,19 +4,19 @@
   flex-direction: column;
   width: var(--side);
   transition:
-    transform 240ms var(--ease),
-    opacity 200ms ease;
+    transform 340ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 260ms ease 60ms;
   min-height: 0;
   overflow: hidden;
 }
 body.closed #side {
   visibility: hidden;
   opacity: 0;
-  transform: translateX(-40%);
+  transform: translateX(-48px);
   transition:
-    transform 240ms var(--ease),
-    opacity 140ms ease,
-    visibility 0s 240ms;
+    transform 340ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 200ms ease,
+    visibility 0s 340ms;
 } /* ao abrir fica visível já, para a busca poder receber o foco */
 #find {
   position: relative;
@@ -62,6 +62,7 @@ body.closed #side {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  position: relative;
   padding: 0 8px 12px;
   scrollbar-width: thin;
   scrollbar-color: #333 transparent;
@@ -79,20 +80,75 @@ body.closed #side {
 }
 #list li {
   position: relative;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 #list li + li {
   margin-top: 1px;
 }
+/* o destaque é um só, por baixo das linhas, para poder deslizar */
+#here {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  border-radius: 8px;
+  background: var(--pick);
+}
 #list a {
-  display: block;
-  padding: 6px 8px;
-  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 7px 8px;
+  border-radius: 8px;
   color: var(--soft);
   text-decoration: none;
   cursor: default;
 }
-#list a span {
+#list .text {
+  flex: 1;
+  min-width: 0;
+}
+.cover {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 38px;
+  border-radius: 5px;
+  background: var(--hover);
+  color: #5a5a5a;
+}
+.cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+/* a página costuma ser da cor do fundo: sem a borda, a capa se perderia */
+.cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #ffffff1f;
+}
+.cover .live {
+  position: absolute;
+  z-index: 1;
+  right: -3px;
+  bottom: -3px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--base);
+  border-radius: 50%;
+  background: #7ac18a;
+  box-sizing: content-box;
+}
+#list li:has([aria-current]) .live {
+  border-color: var(--pick);
+}
+#list .text span {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -111,13 +167,28 @@ body.closed #side {
 #list a small i {
   font-style: normal;
 }
-#list a small i:first-child:not(:last-child) {
+#list a small i:first-of-type:not(:last-of-type) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#list a small i:last-child {
+#list a small i:last-of-type {
   flex: none;
+}
+#list a small b {
+  flex: none;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: #ffffff14;
+  color: var(--soft);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+#list a small .asks {
+  background: #e9c38326;
+  color: var(--light);
 }
 #list-more {
   width: 100%;
@@ -130,16 +201,17 @@ body.closed #side {
   background: var(--hover);
   color: var(--ink);
 }
-#list li:is(:hover, .open) a,
-#list li:has(button:focus-visible) a {
-  padding-right: 38px;
+/* o botão de ações entra no lugar do sinal, sem empurrar o título */
+#list li:is(:hover, .open) small b,
+#list li:has(button:focus-visible) small b {
+  visibility: hidden;
 }
 #list li:hover a {
   background: var(--hover);
   color: var(--ink);
 }
 #list a[aria-current] {
-  background: var(--pick) !important;
+  background: none;
   color: var(--ink);
 }
 #list .new {
@@ -157,7 +229,8 @@ body.closed #side {
 #list li button {
   position: absolute;
   right: 4px;
-  top: 9px;
+  bottom: 5px; /* na linha da data: nunca por cima do título */
+  height: 22px;
   opacity: 0;
 }
 #list li:is(:hover, .open) button,
@@ -172,13 +245,24 @@ body.closed #side {
   color: var(--soft);
   overflow-wrap: anywhere;
 }
-#trash {
+#side-foot {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+}
+#side-foot .icon {
+  height: 36px;
+  width: 36px;
+}
+#trash {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 8px;
   height: 36px;
-  margin: 0 8px 8px;
   padding: 0 8px;
   border-radius: 6px;
   color: var(--soft);

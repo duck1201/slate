@@ -32,10 +32,12 @@ def free_name(path):
 def install():
     """Põe o Slate no menu de aplicativos. Pode rodar de novo à vontade."""
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    icon, entry = data / "icons/hicolor/scalable/apps/slate.svg", data / "applications/slate.desktop"
-    for path in (icon, entry):
-        path.parent.mkdir(parents=True, exist_ok=True)
-    icon.write_bytes((HOME / "icone.svg").read_bytes())
+    entry, theme = data / "applications/slate.desktop", data / "icons/hicolor"
+    icon = theme / "scalable/apps/slate.svg"
+    icon.parent.mkdir(parents=True, exist_ok=True)
+    icon.write_bytes((HOME / "icones/slate.svg").read_bytes())
+    os.utime(theme)  # é assim que o GNOME percebe que o ícone mudou
+    entry.parent.mkdir(parents=True, exist_ok=True)
     entry.write_text(
         "[Desktop Entry]\nType=Application\nName=Slate\nComment=Páginas feitas pelo Claude\n"
         f'Exec="{PROGRAM}" abrir\nIcon=slate\nTerminal=false\nCategories=Development;\n'

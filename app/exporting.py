@@ -80,7 +80,61 @@ class PdfExporter:
         self.job.print_()
 
 
+class CoverExporter:
+    """O alto da página, bem pequeno, para a lista."""
+
+    def __init__(self, kit, view, target, finish):
+        self.kit, self.view, self.target, self.finish = kit, view, target, finish
+
+    def start(self):
+        WebKit2 = self.kit.WebKit2
+        self.view.get_snapshot(WebKit2.SnapshotRegion.VISIBLE, WebKit2.SnapshotOptions.NONE, None, self._save)
+
+    def _save(self, view, result):
+        import cairo
+
+        try:
+            whole, (width, height) = view.get_snapshot_finish(result), COVER
+            left, top, wide = busy_part(whole)
+            small = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
+            brush = cairo.Context(small)
+            brush.scale(width / wide, width / wide)
+            brush.set_source_surface(whole, -left, -top)
+            brush.get_source().set_filter(cairo.FILTER_BEST)
+            brush.paint()
+            small.write_to_png(str(self.target))
+            self.finish()
+        except (self.kit.GLib.Error, OSError, cairo.Error) as error:
+            self.finish(str(error))
+
+
 EXPORTERS = {"pdf": PdfExporter, "png": PngExporter}
+COVER = (112, 76)  # o dobro do tamanho na lista, para telas densas
+LEAST = 520  # mais perto que isso, a capa vira um borrão de uma palavra
+
+
+def busy_part(image):
+    """Onde a página tem algo, sem a margem vazia: canto e largura do recorte, na proporção da capa."""
+    image.flush()
+    data, stride, wide, tall = image.get_data(), image.get_stride(), image.get_width(), image.get_height()
+    blank, step = data[:3], 6
+    marks = [
+        (x, y)
+        for y in range(0, tall, step)
+        for x in range(0, wide, step)
+        if max(abs(data[y * stride + x * 4 + c] - blank[c]) for c in range(3)) > 24
+    ]
+    if not marks:
+        return 0, 0, wide
+    left, right, top = min(x for x, _ in marks), max(x for x, _ in marks), min(y for _, y in marks)
+    size = min(wide, max(LEAST, (right - left) * 1.06))
+    middle = (left + right) / 2
+    return max(0, min(middle - size / 2, wide - size)), max(0, top - size * 0.06), size
+
+
+def draw_cover(store, page_id, number, target):
+    """Sem pressa: roda com prioridade baixa, para não atrapalhar quem está usando a janela."""
+    run_drawing(store, page_id, number, target, "--capa", first=("nice", "-n", "15"))
 
 
 def export_file(store, page_id, number, kind, target=None):
@@ -96,6 +150,11 @@ def export_file(store, page_id, number, kind, target=None):
     )
     if target.exists():
         raise SlateError(f"o destino já existe: {target}")
+    run_drawing(store, page_id, number, target)
+    return target
+
+
+def run_drawing(store, page_id, number, target, *extra, first=()):
     # LC_ALL=C: a impressora "arquivo" do GTK só atende pelo nome em inglês
     env = {
         **os.environ,
@@ -106,7 +165,7 @@ def export_file(store, page_id, number, kind, target=None):
     }
     try:
         done = subprocess.run(
-            [sys.executable, str(PROGRAM), "desenhar", page_id, str(number), str(target)],
+            [*first, sys.executable, str(PROGRAM), "desenhar", page_id, str(number), str(target), *extra],
             env=env,
             capture_output=True,
             text=True,
@@ -117,10 +176,9 @@ def export_file(store, page_id, number, kind, target=None):
     if done.returncode or not target.is_file():
         reason = (done.stderr.strip().splitlines() or ["sem detalhe"])[-1]
         raise SlateError(f"não deu para gerar o arquivo: {reason}")
-    return target
 
 
-def draw_page(store, page_id, number, target):
+def draw_page(store, page_id, number, target, cover=False):
     """Abre a página fora da tela, com o mesmo desenho da janela, e entrega para quem sabe gravar."""
     kit = toolkit.load()
     server, loop, problems = Server(store).start(), kit.GLib.MainLoop(), []
@@ -137,7 +195,8 @@ def draw_page(store, page_id, number, target):
             problems.append(problem)
         loop.quit()
 
-    exporter = EXPORTERS[target.suffix.lstrip(".")](kit, view, target, finish)
+    kind = CoverExporter if cover else EXPORTERS[target.suffix.lstrip(".")]
+    exporter = kind(kit, view, target, finish)
 
     def loaded(_, event):
         if event == kit.WebKit2.LoadEvent.FINISHED:

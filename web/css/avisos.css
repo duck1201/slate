@@ -1,41 +1,47 @@
 /* avisos: moram na barra; só flutuam na tela cheia e na janela estreita */
 #toast,
-#hint,
-#pen {
+#hint {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 2px;
-  max-width: 48vw;
-  margin-right: 6px;
+  gap: 4px;
+  max-width: 60vw;
+  margin-right: 2px;
   white-space: nowrap;
   transition:
     opacity 180ms var(--ease),
     transform 180ms var(--ease),
     display 180ms allow-discrete;
 }
-:is(#toast, #hint, #pen)[hidden] {
+:is(#toast, #hint)[hidden] {
   opacity: 0;
   transform: translateY(-6px);
   pointer-events: none;
 }
 @starting-style {
   #toast,
-  #hint,
-  #pen {
+  #hint {
     opacity: 0;
     transform: translateY(-8px);
   }
 }
-:is(#toast, #hint, #pen) span {
+:is(#toast, #hint) span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+#hint span {
+  padding-right: 8px;
+}
+#hint-draw {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
 #toast.bad span {
   color: var(--danger);
 }
-body.only :is(#toast, #pen) {
+body.only :is(#toast, #hint) {
   visibility: visible;
   position: fixed;
   z-index: 4;

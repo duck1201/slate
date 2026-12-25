@@ -12,6 +12,7 @@ import './frames.js';
 import './memory.js';
 import './asking/composer.js';
 import './asking/text.js';
+import './asking/question.js';
 import './shortcuts.js';
 import './porta.js';
 import { setSide } from './sidebar.js';

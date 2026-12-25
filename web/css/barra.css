@@ -24,7 +24,14 @@ body.bare #brand {
 }
 #brand span {
   position: absolute;
-  left: 36px;
+  left: 38px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 680;
+  letter-spacing: -0.02em;
   transition:
     opacity 160ms var(--ease),
     transform 240ms var(--ease);
@@ -140,12 +147,14 @@ body.bare #brand span {
 #ticks.past .on::before {
   background: var(--light);
 }
-#restore {
+#restore,
+#send,
+#hint-done {
   background: var(--ink);
   color: var(--base);
   font-weight: 600;
 }
-#restore:hover {
+:is(#restore, #send, #hint-done):hover {
   background: #fff;
   color: var(--base);
 }
@@ -153,8 +162,14 @@ body.bare #brand span {
   display: flex;
   gap: 2px;
 }
-#requests {
-  margin-right: 4px;
+/* guardado e não enviado: é o que falta fazer */
+#requests.waiting {
+  background: var(--pick);
+  color: var(--light);
+}
+/* com a caixa aberta, quem envia é o botão dela */
+body:has(#composer:not([hidden])) #send {
+  display: none;
 }
 #controls {
   display: flex;
@@ -165,5 +180,5 @@ body.bare #brand span {
 }
 #tools {
   display: flex;
-  gap: 2px;
+  gap: 4px;
 }

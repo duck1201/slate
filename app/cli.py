@@ -53,7 +53,15 @@ def publishing_values(args):
     }
 
 
+def still_open(store, page_id):
+    """Pedido que a sessão leu e não disse que resolveu fica na tela da pessoa como se estivesse na fila."""
+    numbers = [str(item["n"]) for item in store.requests(page_id) if item["estado"] == "entregue"]
+    if numbers:
+        yield f"ainda abertos: {' '.join(numbers)} (se já resolveu: slate feito {page_id} {' '.join(numbers)})"
+
+
 def announce(store, args, page, warnings, *lines):
+    lines = [*lines, *still_open(store, page["id"])]
     print("\n".join([f"id: {page['id']}", f"versao: {page['live']}", *lines, *(f"aviso: {text}" for text in warnings)]))
     if not args.sem_abrir:
         open_window(store, page["id"], quiet=True)
@@ -86,6 +94,28 @@ def publish(store, args):
 def offer(store, args):
     page, warnings = store.offer(args.origens, args.nota, **publishing_values(args))
     announce(store, args, page, warnings, f"opcoes: {len(args.origens)}")
+
+
+@command(
+    "perguntar",
+    PAGE,
+    option("pergunta", nargs="?", default=""),
+    option("--resposta", action="append", default=[], help="de 2 a 4"),
+    option("--css", action="append", default=[], help="o que mostra cada resposta na página, na mesma ordem"),
+    option("--onde", default="", help="seletor do elemento de que se fala"),
+    option("--retirar", action="store_true", help="tira a pergunta que está na tela"),
+    option("--sem-abrir", action="store_true"),
+    help="faz uma pergunta visual sobre a página aberta",
+)
+def ask_question(store, args):
+    if args.retirar:
+        store.withdraw(args.id)
+        print("pergunta retirada")
+        return
+    store.question(args.id, args.pergunta, args.resposta, args.css, args.onde)
+    print(f"pergunta na tela. A resposta chega por: slate esperar {args.id}")
+    if not args.sem_abrir:
+        open_window(store, args.id, quiet=True)
 
 
 @command("listar", help="lista as páginas")
@@ -159,6 +189,12 @@ def show_requests(store, args):
     print(describe_requests(store, store.get(args.id), items) if items else "nenhum pedido aberto")
 
 
+@command("feito", PAGE, option("numeros", nargs="+", type=int), help="marca pedidos como feitos sem publicar")
+def finish(store, args):
+    store.finish(args.id, args.numeros)
+    print(f"feitos: {' '.join(map(str, args.numeros))}")
+
+
 @command("memoria", PAGE, help="mostra o que a pessoa marcou ou digitou numa página com memória")
 def show_memory(store, args):
     print(json.dumps(store.memory(args.id), ensure_ascii=False, indent=1))
@@ -187,9 +223,10 @@ def window(store, args):
     return run_window(store, args.id, args.avisar)
 
 
-@command("desenhar", PAGE, option("versao", type=int), option("destino"))  # uso interno de 'salvar'
+# uso interno: 'salvar' e as capas da lista
+@command("desenhar", PAGE, option("versao", type=int), option("destino"), option("--capa", action="store_true"))
 def draw(store, args):
-    draw_page(store, args.id, args.versao, Path(args.destino))
+    draw_page(store, args.id, args.versao, Path(args.destino), args.capa)
 
 
 def build_parser():

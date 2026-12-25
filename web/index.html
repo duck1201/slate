@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/web/css/palco.css">
 <link rel="stylesheet" href="/web/css/menus.css">
 <link rel="stylesheet" href="/web/css/pedido.css">
+<link rel="stylesheet" href="/web/css/pergunta.css">
 <link rel="stylesheet" href="/web/css/avisos.css">
 <link rel="stylesheet" href="/web/css/opcoes.css">
 <link rel="stylesheet" href="/web/css/ajuda.css">
@@ -29,8 +30,12 @@
   <symbol id="i-less" viewBox="0 0 16 16"><path d="M6 3v3H3M13 6h-3V3M10 13v-3h3M3 10h3v3"/></symbol>
   <symbol id="i-text" viewBox="0 0 16 16"><path d="M3.500 5V3.500h9V5M8 3.500v9M6 12.500h4"/></symbol>
   <symbol id="i-draw" viewBox="0 0 16 16"><path d="m10.500 3.200 2.300 2.300-7 7-3 .700.700-3zM9 4.700 11.300 7"/></symbol>
+  <symbol id="i-page" viewBox="0 0 16 16"><path d="M4.500 2.500h5l2.500 2.500v8.500h-7.500zM9.500 2.500V5H12"/></symbol>
+  <symbol id="i-help" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.500"/><path d="M6.500 6.600a1.500 1.500 0 1 1 2.200 1.300c-.500.300-.700.600-.700 1.100M8 11h.01"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 16 16"><path d="M6 3 3 6l3 3M3 6h6a3.500 3.500 0 0 1 0 7H6"/></symbol>
   <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3 4.500h10M6.500 4.500V3h3v1.500M4.500 4.500l.6 8.500h5.800l.6-8.500"/></symbol>
   <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.500v9M3.500 8h9"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 16 16"><g stroke="none" fill="currentColor"><rect x="0" y="5" width="2" height="6" rx="1" opacity=".35"/><rect x="4" y="5" width="2" height="6" rx="1" opacity=".6"/><rect x="8" y="5" width="2" height="6" rx="1"/><rect x="12" y="1" width="3" height="14" rx="1.500" fill="var(--light)"/></g></symbol>
   <symbol id="i-minimize" viewBox="0 0 16 16"><path d="M4 11h8"/></symbol>
   <symbol id="i-maximize" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1"/></symbol>
   <symbol id="i-close" viewBox="0 0 16 16"><path d="m4.500 4.500 7 7M11.500 4.500l-7 7"/></symbol>
@@ -38,7 +43,7 @@
 <header id="bar">
   <div id="brand">
     <button id="toggle" class="icon" aria-label="Lista de páginas" title="Lista de páginas (Ctrl+B)" aria-controls="side"><svg><use href="#i-side"/></svg></button>
-    <span>Slate</span>
+    <span><svg><use href="#i-mark"/></svg>Slate</span>
   </div>
   <div id="head">
     <h1 id="title"></h1>
@@ -50,11 +55,12 @@
       <button id="latest" class="act"></button>
     </div>
   </div>
-  <div id="hint" role="status" hidden><span></span><button id="hint-all" class="act">A página toda</button><button id="hint-out" class="act">Cancelar</button></div>
-  <div id="pen" hidden><span>Desenhe sobre a página</span><button id="pen-undo" class="act">Desfazer traço</button><button id="pen-done" class="act main">Pronto</button></div>
+  <div id="hint" role="status" hidden><span></span><button id="hint-done" class="act main" title="Escrever o pedido (Enter)" hidden>Escrever</button><button id="hint-draw" class="act"><svg><use href="#i-draw"/></svg>Desenhar</button><button id="hint-all" class="act">A página toda</button></div>
   <div id="toast" role="status" hidden><span id="toast-text"></span><button id="toast-act" class="act"></button></div>
   <div id="tools">
+    <button id="asked" class="chip" title="Responder à pergunta do Claude" hidden>1 pergunta</button>
     <button id="requests" class="chip" aria-haspopup="dialog" aria-expanded="false" title="Pedidos desta página" hidden></button>
+    <button id="send" class="act main" title="Enviar os pedidos guardados" hidden>Enviar</button>
     <button id="ask" class="act" aria-pressed="false" title="Pedir mudança (Ctrl+E)"><svg><use href="#i-point"/></svg><span>Pedir mudança</span></button>
     <button id="more" class="icon" aria-label="Mais ações" title="Mais ações" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-more"/></svg></button>
   </div>
@@ -68,7 +74,10 @@
   </div>
   <div id="list"></div>
   <p id="none" hidden></p>
+  <div id="side-foot">
   <button id="trash" aria-haspopup="dialog" aria-expanded="false"><svg><use href="#i-trash"/></svg>Lixeira</button>
+  <button id="help-open" class="icon" aria-label="Ajuda" title="Ajuda e atalhos (F1)"><svg><use href="#i-help"/></svg></button>
+  </div>
 </nav>
 <main id="stage" hidden>
   <div id="busy" role="progressbar" aria-label="Carregando a página" hidden></div>
@@ -87,14 +96,19 @@
   <h3>Pedir mudança</h3>
   <dl>
     <div><dt>Apontar</dt><dd>Ligue “Pedir mudança”, clique no que incomoda e escreva</dd></div>
-    <div><dt>Escolher vários</dt><dd>Segure Ctrl enquanto clica</dd></div>
+    <div><dt>Cercar uma região</dt><dd>Arraste em volta do que quer mudar</dd></div>
+    <div><dt>Escolher vários</dt><dd>Marque com Ctrl. Sem Ctrl, o clique troca de tela e você marca mais. Enter escreve</dd></div>
+    <div><dt>Pedir várias coisas</dt><dd>“Mais um” guarda o pedido. “Enviar”, na barra, manda todos</dd></div>
+    <div><dt>Mandar para outra sessão</dt><dd>No menu da página, ou em “Outra sessão” na caixa do pedido</dd></div>
     <div><dt>Trocar um texto</dt><dd>Dois cliques nele, com “Pedir mudança” ligado</dd></div>
-    <div><dt>Desenhar</dt><dd>Use “Desenhar” na caixa. O traço vai na foto</dd></div>
+    <div><dt>Desenhar</dt><dd>Use “Desenhar”, risque a página e escreva na mesma caixa</dd></div>
+    <div><dt>Responder ao Claude</dt><dd>Passe o mouse nas respostas para ver na página, e clique</dd></div>
     <div><dt>Receber opções</dt><dd>Peça ao Claude “me dá três opções”</dd></div>
   </dl>
   <h3>Atalhos</h3>
   <dl>
     <div><dt>Pedir mudança</dt><dd><kbd>Ctrl</kbd><kbd>E</kbd></dd></div>
+    <div><dt>Passar pelas opções</dt><dd><kbd>←</kbd><kbd>→</kbd></dd></div>
     <div><dt>Buscar página</dt><dd><kbd>Ctrl</kbd><kbd>K</kbd></dd></div>
     <div><dt>Mostrar ou esconder a lista</dt><dd><kbd>Ctrl</kbd><kbd>B</kbd></dd></div>
     <div><dt>Página anterior</dt><dd><kbd>Ctrl</kbd><kbd>PgUp</kbd></dd></div>
@@ -104,19 +118,32 @@
     <div><dt>Esta ajuda</dt><dd><kbd>F1</kbd></dd></div>
   </dl>
 </dialog>
+<form id="question" aria-labelledby="question-text" hidden>
+  <div class="top">
+    <b>Pergunta do Claude</b><span></span>
+    <button type="button" id="question-close" class="icon" aria-label="Responder depois" title="Responder depois (Esc)"><svg><use href="#i-close"/></svg></button>
+  </div>
+  <p id="question-text" role="status"></p>
+  <div id="question-answers" role="group" aria-label="Respostas"></div>
+  <p id="question-try">Passe o mouse para ver na página</p>
+  <div class="own"><input id="question-own" placeholder="Ou escreva outra resposta" aria-label="Outra resposta" maxlength="2000" autocomplete="off"><button id="question-send" class="act main">Enviar</button></div>
+  <button type="button" id="question-any" class="act">Decide você</button>
+</form>
 <form id="composer" aria-label="Pedir mudança" hidden>
   <div class="top">
     <b id="wish-kind"></b><label for="wish"></label>
+    <button type="button" id="wish-again" class="icon" aria-label="Escolher outro lugar" title="Escolher outro lugar. O texto fica"><svg><use href="#i-point"/></svg></button>
     <button type="button" id="wish-less" class="icon" aria-label="Selecionar uma parte menor" title="Selecionar uma parte menor"><svg><use href="#i-less"/></svg></button>
     <button type="button" id="wish-wide" class="icon" aria-label="Selecionar o que está em volta" title="Selecionar o que está em volta"><svg><use href="#i-wide"/></svg></button>
     <button type="button" id="wish-cancel" class="icon" aria-label="Cancelar" title="Cancelar (Esc)"><svg><use href="#i-close"/></svg></button>
   </div>
   <textarea id="wish" placeholder="O que você quer mudar aqui?" maxlength="4000"></textarea>
-  <p id="wish-status"></p>
+  <div class="to"><p id="wish-status"></p><button type="button" id="wish-to" aria-haspopup="menu" aria-expanded="false" title="Mandar para a conversa de outra página">Outra sessão</button></div>
   <div class="foot">
     <button type="button" id="wish-text" class="act" title="Trocar o texto direto na página (ou dois cliques nele)"><svg><use href="#i-text"/></svg>Texto</button>
-    <button type="button" id="wish-draw" class="act" title="Desenhar sobre a página. Vai junto na foto" aria-pressed="false"><svg><use href="#i-draw"/></svg>Desenhar</button>
-    <button type="button" id="wish-more" class="act" title="Guardar este pedido e apontar mais um"><svg><use href="#i-plus"/></svg>Outro</button>
+    <button type="button" id="wish-draw" class="act" title="Riscar a página enquanto escreve. Vai junto na foto" aria-pressed="false"><svg><use href="#i-draw"/></svg>Desenhar</button>
+    <button type="button" id="wish-undo" class="icon" aria-label="Desfazer o último traço" title="Desfazer o último traço" hidden><svg><use href="#i-undo"/></svg></button>
+    <button type="button" id="wish-more" class="act" title="Guardar este pedido e apontar mais um. Você envia todos juntos"><svg><use href="#i-plus"/></svg>Mais um</button>
     <button class="act main" title="Enviar (Enter). Shift+Enter quebra a linha">Enviar</button>
   </div>
 </form>

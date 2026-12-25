@@ -8,6 +8,8 @@ import { reload } from './frames.js';
 import { sideOpen, setSide, search, step } from './sidebar.js';
 import { toggleAsking, asking, cancelAsking } from './asking/composer.js';
 import { isDrawing, stopDrawing } from './asking/ink.js';
+import { stepOption } from './options.js';
+import { foldQuestion } from './asking/question.js';
 
 const help = $('help');
 const actions = {
@@ -32,6 +34,9 @@ const KEYS = {
   f1: 'ajuda',
 };
 
+const ARROWS = { ArrowLeft: -1, ArrowRight: 1 };
+const bare = event => !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+
 export function shortcut(name) {
   closeMenu();
   if (state.pages?.length || name === 'ajuda') guard(async () => actions[name]())();
@@ -46,6 +51,11 @@ addEventListener('keydown', event => {
   if (event.key === 'Escape' && !help.open) {
     if (isDrawing()) stopDrawing();
     else if (asking.picking || asking.target) cancelAsking();
+    else foldQuestion();
+    return;
+  }
+  if (ARROWS[event.key] && bare(event) && !help.open && !event.target.closest?.('input, textarea')) {
+    if (stepOption(ARROWS[event.key])) event.preventDefault();
     return;
   }
   const name = KEYS[(event.ctrlKey ? 'ctrl+' : '') + event.key.toLowerCase()];

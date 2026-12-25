@@ -161,6 +161,10 @@ def text_spots(source, text, is_html):
     return spots
 
 
+def one_line(text):
+    return " ".join((text or "").split())
+
+
 def slugify(title):
     ascii_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-z0-9]+", "-", ascii_title.lower()).strip("-")[:40].strip("-") or "pagina"
