@@ -41,4 +41,4 @@ As páginas ficam em `~/.local/share/slate`; mude com `SLATE_DIR`.
 - [docs/ARQUITETURA.md](docs/ARQUITETURA.md): como as peças se encaixam e por quê.
 - [docs/IDEIAS.md](docs/IDEIAS.md): o que ficou para depois.
 
-A fonte DM Sans, em `fontes/`, usa a SIL Open Font License 1.1.
+Licença [MIT](LICENSE). A fonte DM Sans, em `fontes/`, usa a SIL Open Font License 1.1.

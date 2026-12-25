@@ -1,0 +1,17 @@
+[package]
+name = "slate"
+version = "2.0.0"
+edition = "2024"
+license = "MIT"
+description = "Local HTML pages made by Claude Code, with versions, in their own window"
+default-run = "slate"
+
+[dependencies]
+tao = "0.38"
+wry = "0.58"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
