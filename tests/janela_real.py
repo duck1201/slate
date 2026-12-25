@@ -1,7 +1,7 @@
 """Dirige a janela de verdade com mouse e teclado simulados, num GNOME isolado e sem tela.
 
 Não é um teste: test_window.py roda este arquivo dentro de um dbus-run-session e confere a saída.
-Uso: janela_real.py PASTA    (dirige e imprime um JSON)
+Uso: janela_real.py PASTA [vida]    (dirige e imprime um JSON)
 """
 
 import base64
@@ -100,7 +100,7 @@ class Inspector:
 class Desk:
     """GNOME sem tela, com um mouse e um teclado virtuais."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, x11=False):
         from gi.repository import Gio, GLib
 
         self.GLib, self.folder = GLib, folder
@@ -118,7 +118,7 @@ class Desk:
                 "gnome-shell",
                 "--headless",
                 "--wayland",
-                "--no-x11",
+                *([] if x11 else ["--no-x11"]),
                 "--unsafe-mode",
                 "--virtual-monitor",
                 "1600x1000",
@@ -497,5 +497,158 @@ def drive(folder):
     print("RESULTADO " + json.dumps(results, ensure_ascii=False))
 
 
+ALONE = """<!doctype html><title>Sozinha</title><style>body{margin:0;background:#0d0d0d}
+  button{position:absolute;left:40px;top:80px;width:200px;height:40px}</style><button id=b>Baixar</button><script>
+  const faz = (nome, clica) => { const a = document.createElement('a'); a.download = nome;
+    a.href = URL.createObjectURL(new Blob(['x'])); clica(a); };
+  setTimeout(() => faz('sozinho.csv', a => a.click()), 700);
+  b.onclick = () => faz('evento.csv', a => a.dispatchEvent(new MouseEvent('click')))</script>"""
+
+
+def live(folder):
+    """Nascer, morrer e voltar: o que acontece nas beiradas da vida da janela."""
+    store, source, results = slate.Store(folder / "acervo"), folder / "p.html", {}
+
+    def publish(title, html):
+        source.write_text(html, "utf-8")
+        return store.publish(source, title=title)[0]["id"]
+
+    def good(name, fine):
+        results[name] = [0, 100 if fine else 0]
+
+    first, second, alone = publish("Um", TALL.format("Um")), publish("Dois", TALL.format("Dois")), publish("Só", ALONE)
+    desk = Desk(folder, x11=True)
+    window = "global.get_window_actors()[0]?.meta_window"
+    where = f"(()=>{{const w={window}; if (!w) return null; const r=w.get_frame_rect(); return [r.x,r.y,r.width,r.height]}})()"
+
+    def state(key):
+        saved = store.root / ".janela.json"
+        return json.loads(saved.read_text("utf-8"))[key] if saved.exists() else None
+
+    def spawn(*args):
+        return subprocess.Popen([desk.program, "janela", *args], env=desk.env, stderr=subprocess.DEVNULL)
+
+    def ready():
+        desk.inspector = None
+        desk.wait(lambda: desk.js("return Boolean(shown('slot'))") is True, 20)
+        time.sleep(0.4)
+        desk.left, desk.top = desk.eval(where)[:2]
+
+    def leave():
+        desk.app.terminate()
+        return desk.app.wait(8)
+
+    twice = "document.getElementById('bar').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))"
+    try:
+        desk.open(store.root, first)
+        # esconder a lista e o sistema encerrar a janela: ela volta como estava
+        desk.js("shortcut('lista')")
+        time.sleep(0.4)
+        good("encerrada pelo sistema, sai em ordem", leave() == 0 and not (store.root / ".janela.porta").exists())
+        good("e guarda a lista escondida", state("lista") is False)
+        # chamada enquanto a janela ainda nasce
+        for wait in (0.08, 0.15, 0.25):
+            desk.app = spawn(first)
+            time.sleep(wait)
+            spawn(second).wait(20)
+            time.sleep(1)
+            ready()
+            good(f"chamada {wait} s depois de nascer não se perde", desk.js("return currentId()") == second)
+            # e enquanto ela ainda morre: a nova assume o lugar
+            desk.app.terminate()
+            after = spawn(first, "--avisar")
+            desk.app.wait(8)
+            desk.app = after
+            time.sleep(0.5)
+            ready()
+            good(f"chamada {wait} s depois de nascer, ao fechar, abre outra", desk.js("return currentId()") == first)
+            leave()
+        # trocar o idioma refaz a tela, e nada do que a pessoa arrumou se desfaz
+        desk.app = spawn(alone)
+        ready()
+        good("lista segue escondida", desk.js("return document.body.classList.contains('closed')"))
+        desk.js("shortcut('cheia')")
+        time.sleep(1)
+        desk.js("document.querySelector('#language [value=en]').click()")
+        time.sleep(1.5)
+        ready()
+        kept = desk.js("return ['closed', 'only'].every(name => document.body.classList.contains(name))")
+        good(
+            "idioma novo não reabre a lista nem a barra",
+            kept and desk.js("return document.documentElement.lang") == "en",
+        )
+        desk.js("shortcut('cheia'); document.querySelector('#language [value=pt]').click()")
+        time.sleep(1.5)
+        ready()
+        # clicar na lista não autoriza a página a salvar nada; a pessoa decide
+        desk.js(f"location.hash = '{first}'; shortcut('lista')")
+        time.sleep(1.2)
+        spot = f"const r = document.querySelector('#list a[href=\"#{alone}\"]').getBoundingClientRect(); return [r.x + 90, r.y + 20]"
+        desk.point(*desk.js(spot))
+        desk.click()
+        time.sleep(2)
+
+        def saved(name):
+            return (desk.home / "Downloads" / name).exists()
+
+        asked = desk.js("return document.getElementById('toast-text').textContent")
+        good("página não salva sozinha depois de um clique na lista", not saved("sozinho.csv"))
+        good("e a pessoa pode deixar", asked == "A página quer salvar “sozinho.csv”")
+        desk.point(
+            *desk.js(
+                "const r = document.getElementById('toast-act').getBoundingClientRect(); return [r.x + 10, r.y + 10]"
+            )
+        )
+        desk.click()
+        time.sleep(1)
+        good("deixou, salvou", saved("sozinho.csv"))
+        time.sleep(5)
+        left, top = desk.js("const r = document.getElementById('stage').getBoundingClientRect(); return [r.x, r.y]")
+        desk.point(left + 100, top + 100)
+        desk.click()
+        time.sleep(1)
+        good("clique na página salva direto, também por evento", saved("evento.csv"))
+        # abrir maximizada e restaurar: volta ao tamanho de antes. O lugar é do GNOME, igual para toda janela
+        normal = desk.eval(where)[2:]
+        desk.js(twice)
+        time.sleep(1)
+        leave()
+        good("guarda que estava maximizada", state("maximizada") is True)
+        desk.app = spawn(first)
+        ready()
+        good("abre maximizada", desk.eval(where)[2] == 1600)
+        desk.js(twice)
+        time.sleep(1.2)
+        good("restaurada volta ao tamanho de antes", desk.eval(where)[2:] == normal)
+        leave()
+        # fora do Wayland, a barra do sistema não aparece por cima da nossa
+        log = (folder / "gnome.log").read_text("utf-8")
+        screen = {"GDK_BACKEND": "x11", "DISPLAY": re.search(r"X11 display (:\d+)", log)[1]}
+        screen["XAUTHORITY"] = str(next((folder / "run").glob(".mutter-Xwaylandauth*")))
+        wayland, desk.env = desk.env, {**desk.env, **screen}
+        desk.app = spawn(first)
+        ready()
+        good("uma barra só no X11", desk.eval(f"{window}.decorated") is False)
+        leave()
+        desk.env = wayland
+        # uma página derruba o processo que desenha tudo: a janela volta sozinha
+        desk.app = spawn(first)
+        ready()
+        before = desk.js("return performance.timeOrigin")
+        found = subprocess.run(["pgrep", "-P", str(desk.app.pid), "WebKitWebProces"], capture_output=True, text=True)
+        subprocess.run(["kill", "-9", *found.stdout.split()])
+        time.sleep(2)
+        try:
+            ready()
+            back = desk.js("return performance.timeOrigin") != before
+        except (TimeoutError, OSError):
+            back = False
+        good("volta depois de uma queda da página", back)
+        leave()
+    finally:
+        desk.close()
+    print("RESULTADO " + json.dumps(results, ensure_ascii=False))
+
+
 if __name__ == "__main__":
-    drive(Path(sys.argv[1]))
+    {"vida": live}.get(sys.argv[2] if len(sys.argv) > 2 else "", drive)(Path(sys.argv[1]))

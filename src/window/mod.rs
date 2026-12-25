@@ -16,6 +16,7 @@ mod single;
 mod state;
 
 use crate::covers::Covers;
+use crate::desktop::open_with_system;
 use crate::disk::{remove, token};
 use crate::error::{Error, Result};
 use crate::server::{Extras, Running, Server, WindowLink};
@@ -26,6 +27,7 @@ use state::State;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
@@ -54,6 +56,9 @@ pub enum Message {
     ToggleFull,
     #[cfg(target_os = "linux")]
     Close,
+    /// A página quer abrir um endereço de fora, e o sistema não diz se foi a pessoa que clicou.
+    #[cfg(not(target_os = "linux"))]
+    Link(String),
 }
 
 pub type Messenger = EventLoopProxy<Message>;
@@ -64,6 +69,7 @@ pub use system::draw;
 struct Slate {
     store: Store,
     state: State,
+    screen: Shared,
     window: Window,
     view: WebView,
     notifier: system::Notifier,
@@ -73,23 +79,19 @@ struct Slate {
 }
 
 pub fn run_window(store: &Store, id: &str, quiet: bool) -> Result<()> {
-    let Some(owner) = single::claim(store)? else {
-        // Com quiet, a janela aberta fica como está: quem publica avisa, quem está lendo decide.
-        return if quiet {
-            Ok(())
-        } else {
-            single::call(
-                store,
-                &json!({ "tipo": "trazer", "id": id, "senha": activation_token() }),
-            )
-        };
+    let Some(owner) = claim_or_call(store, id, quiet)? else {
+        return Ok(());
     };
     system::prepare();
     let mut events: EventLoop<Message> = EventLoopBuilder::with_user_event().build();
     let messenger = events.create_proxy();
     let state = State::load(store);
     let key = token(16);
-    let server = serve(store, &state, &key, messenger.clone())?;
+    let screen = Arc::new(Mutex::new(Screen {
+        list: state.lista,
+        full: false,
+    }));
+    let server = serve(store, screen.clone(), &key, messenger.clone())?;
     owner.open_door(server.port, &key)?;
     forget_photos(&store.root.join(".fotos"));
     let url = format!(
@@ -101,7 +103,15 @@ pub fn run_window(store: &Store, id: &str, quiet: bool) -> Result<()> {
             format!("#{id}")
         }
     );
-    let mut slate = Slate::open(store.clone(), state, &events, &messenger, &server, &url)?;
+    let mut slate = Slate::open(
+        store.clone(),
+        state,
+        screen,
+        &events,
+        &messenger,
+        &server,
+        &url,
+    )?;
     events.run_return(|event, _, flow| {
         *flow = ControlFlow::Wait;
         let stay = match event {
@@ -127,7 +137,35 @@ fn activation_token() -> String {
     std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default()
 }
 
-fn serve(store: &Store, state: &State, key: &str, messenger: Messenger) -> Result<Running> {
+/// O lugar de única janela, ou `None` se a que está aberta atendeu. Entre uma que fecha e a outra que nasce há um
+/// instante sem ninguém: insiste até um dos dois acontecer.
+fn claim_or_call(store: &Store, id: &str, quiet: bool) -> Result<Option<single::Owner>> {
+    // Com quiet, a janela aberta fica como está: quem publica avisa, quem está lendo decide.
+    let message = if quiet {
+        json!({ "tipo": "presente" })
+    } else {
+        json!({ "tipo": "trazer", "id": id, "senha": activation_token() })
+    };
+    for _ in 0..80 {
+        if let Some(owner) = single::claim(store)? {
+            return Ok(Some(owner));
+        }
+        if single::call(store, &message) {
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err(Error::new(tr!("window_silent")))
+}
+
+/// O que muda com a janela aberta e a interface precisa reencontrar quando recarrega.
+struct Screen {
+    list: bool,
+    full: bool,
+}
+type Shared = Arc<Mutex<Screen>>;
+
+fn serve(store: &Store, screen: Shared, key: &str, messenger: Messenger) -> Result<Running> {
     let send = move |data| {
         let (reply, answer) = channel();
         let gone = |_| Error::new(tr!("window_silent"));
@@ -136,7 +174,17 @@ fn serve(store: &Store, state: &State, key: &str, messenger: Messenger) -> Resul
             .map_err(|_| Error::new(tr!("window_silent")))?;
         answer.recv_timeout(ANSWER).map_err(gone)
     };
-    let about = json!({ "controles": system::controls(), "barra": !system::SYSTEM_BAR, "lista": state.lista, "foto": system::PHOTOGRAPHS });
+    let controls = system::controls(); // aqui, na thread da janela: o GTK não atende às outras
+    let about = move || {
+        let screen = screen.lock().expect("tela");
+        json!({
+            "controles": controls,
+            "barra": !system::SYSTEM_BAR,
+            "foto": system::PHOTOGRAPHS,
+            "lista": screen.list,
+            "cheia": screen.full,
+        })
+    };
     let extras = Extras {
         covers: if system::PHOTOGRAPHS {
             Some(Covers::drawn(store)?.start())
@@ -145,7 +193,7 @@ fn serve(store: &Store, state: &State, key: &str, messenger: Messenger) -> Resul
         },
         window: Some(WindowLink {
             key: key.to_owned(),
-            about,
+            about: Box::new(about),
             send: Box::new(send),
         }),
     };
@@ -176,6 +224,7 @@ impl Slate {
     fn open(
         store: Store,
         state: State,
+        screen: Shared,
         events: &EventLoop<Message>,
         messenger: &Messenger,
         server: &Running,
@@ -186,8 +235,8 @@ impl Slate {
             .with_title("Slate")
             .with_inner_size(LogicalSize::new(state.largura, state.altura))
             .with_min_inner_size(LogicalSize::new(480, 360))
-            .with_maximized(state.maximizada)
             .with_decorations(system::SYSTEM_BAR)
+            .with_maximized(state.maximizada)
             .with_visible(false)
             .build(events)
             .map_err(|error| failed(&error))?;
@@ -204,6 +253,7 @@ impl Slate {
         Ok(Self {
             store,
             state,
+            screen,
             window,
             view,
             notifier,
@@ -234,6 +284,8 @@ impl Slate {
             Message::ToggleFull => self.toggle_full(),
             #[cfg(target_os = "linux")]
             Message::Close => return false,
+            #[cfg(not(target_os = "linux"))]
+            Message::Link(url) => self.call("askLink", &[json!(url)]),
         }
         true
     }
@@ -268,7 +320,12 @@ impl Slate {
                 stay = false;
             }
             "trazer" => self.bring(&text("id"), &text("senha")),
-            "lista" => self.state.lista = data["aberta"] == true,
+            "lista" => {
+                self.state.lista = data["aberta"] == true;
+                self.screen.lock().expect("tela").list = self.state.lista;
+                self.state.save(&self.store);
+            }
+            "link" => open_link(&text("url")),
             "arrastar" => drop(self.window.drag_window()),
             "minimizar" => self.window.set_minimized(true),
             "maximizar" => self.window.set_maximized(!self.window.is_maximized()),
@@ -283,7 +340,11 @@ impl Slate {
     /// Recarregar apagaria pedidos ainda não enviados: a página só é trocada.
     fn bring(&self, id: &str, token: &str) {
         if !id.is_empty() {
-            self.call("visit", &[json!(id)]);
+            // a interface pode ainda estar carregando: aí quem lê o endereço é ela, ao terminar
+            let id = json!(id);
+            let _ = self.view.evaluate_script(&format!(
+                "globalThis.visit ? visit({id}) : (location.hash = {id})"
+            ));
         }
         self.window.set_minimized(false);
         system::present(&self.window, token);
@@ -300,6 +361,7 @@ impl Slate {
     fn set_full(&mut self, full: bool) {
         if full != self.full {
             self.full = full;
+            self.screen.lock().expect("tela").full = full;
             system::escape_leaves_full(full);
             self.call("setOnly", &[json!(full)]);
         }
@@ -309,7 +371,11 @@ impl Slate {
         match event {
             WindowEvent::CloseRequested | WindowEvent::Destroyed => return false,
             WindowEvent::Resized(_) if !self.full => {
+                let before = self.state.maximizada;
                 self.state.maximizada = self.window.is_maximized();
+                if before != self.state.maximizada {
+                    self.state.save(&self.store);
+                }
                 if !self.state.maximizada {
                     (self.state.largura, self.state.altura) = system::size(&self.window);
                 }
@@ -317,6 +383,16 @@ impl Slate {
             _ => {}
         }
         true
+    }
+}
+
+/// Só endereço de fora, e só o que um navegador ou o correio entende.
+fn open_link(url: &str) {
+    if ["http:", "https:", "mailto:"]
+        .iter()
+        .any(|start| url.starts_with(start))
+    {
+        open_with_system(url);
     }
 }
 

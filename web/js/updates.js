@@ -38,7 +38,7 @@ export async function visit(id) {
     }
   }
   if (id !== currentId()) location.hash = id;
-  else render();
+  else if (state.pages) render(); // senão a primeira leitura ainda vem, e desenha
 }
 
 /* com a pessoa em outra janela, o aviso daqui não é visto: o sistema repassa */

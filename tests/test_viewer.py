@@ -880,6 +880,24 @@ class ViewerTest(unittest.TestCase):
         self.js("shortcut('ajuda'); 1")
         self.assertTrue(self.js("document.getElementById('help').open"))
 
+    def test_text_cut_in_the_middle_of_an_emoji_still_goes(self):
+        page = self.publish("Loja", self.AREA.replace(">900<", ">" + "a" * 299 + "😀 fim<"))
+        self.open(page)
+        self.showing(page, 1)
+        self.choose("#alvo", 90, 20)
+        self.write_wish("menor")
+        self.click("#composer .main")
+        self.until("document.getElementById('requests').textContent === '1 pedido aberto'")
+        self.assertTrue(self.store.requests(page)[0]["trecho"].startswith("aaa"))
+
+    def test_link_out_can_ask_before_opening(self):
+        """Windows e Mac não dizem se foi a pessoa que clicou."""
+        self.open(self.publish("Loja", "<p>Oi</p>"))
+        self.js("askLink('https://exemplo.com/" + "a" * 90 + "'); 1")
+        text = self.js("document.getElementById('toast-text').textContent")
+        self.assertTrue(text.startswith("Abrir https://exemplo.com/aaa") and text.endswith("… no navegador?"), text)
+        self.assertEqual(self.js("document.getElementById('toast-act').textContent"), "Abrir")
+
     def test_language_changes_in_the_help_and_is_remembered(self):
         page = self.publish("Loja", self.AREA)
         self.open(page)

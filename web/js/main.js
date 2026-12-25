@@ -35,4 +35,5 @@ addEventListener('contextmenu', event => {
 });
 
 setSide(!narrow.matches && host.startsWithList);
+document.body.classList.toggle('only', host.startsFull);
 listen();

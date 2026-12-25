@@ -155,8 +155,8 @@ impl Publisher {
         }
         let (mut files, _) = collect_files(&self.shelf.version_dir(id, None)?)?;
         let (name, changed) = replace_text(&files, &before, &after)?;
-        let draft = std::env::temp_dir().join(format!("slate-{}", token(8)));
-        fs::write(&draft, changed)?;
+        let draft = self.shelf.root.join(format!(".novo{}", token(6)));
+        Disk::replace(&draft, &changed, false)?;
         files.insert(name, draft.clone());
         let note = tr!(
             "note_text",
@@ -202,15 +202,18 @@ impl Publisher {
         if !title.is_empty() {
             page.title = title;
         }
+        // tudo pronto antes de desmontar a oferta da mesa: a nova pode partir de uma opção dela
         let folder = self.shelf.root.join(&page.id);
-        remove(&folder.join("opcoes"));
-        fs::create_dir(folder.join("opcoes"))?;
+        let table = folder.join(format!(".nova{}", token(6)));
+        fs::create_dir(&table)?;
         let (mut items, mut warnings) = (vec![], vec![]);
         for (place, (key, found)) in OPTION_KEYS.iter().zip(looked).enumerate() {
-            fs::rename(
-                Disk::stage(&folder, &found.files)?,
-                folder.join("opcoes").join(key),
-            )?;
+            let staged = Disk::stage(&table, &found.files)
+                .and_then(|path| Ok(fs::rename(path, table.join(key))?));
+            if let Err(error) = staged {
+                remove(&table);
+                return Err(error);
+            }
             let note = notes
                 .get(place)
                 .map(|note| one_line(note))
@@ -236,6 +239,8 @@ impl Publisher {
             items,
         });
         page.updated = now();
+        remove(&folder.join("opcoes"));
+        fs::rename(table, folder.join("opcoes"))?;
         self.shelf.write(&page)?;
         Ok((page, warnings))
     }

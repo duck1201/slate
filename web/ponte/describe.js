@@ -53,7 +53,7 @@ function markup(element) {
   for (const code of copy.querySelectorAll('script, style')) code.remove();
   if (copy.localName === 'svg' && copy.outerHTML.length > MAX_HTML) copy.replaceChildren();
   const html = copy.outerHTML.replace(/\s+/g, ' ').replace(/(src|href)="data:[^"]{80,}"/g, '$1="data:…"');
-  return html.length > MAX_HTML ? html.slice(0, MAX_HTML - 20) + '… (cortado)' : html;
+  return html.length > MAX_HTML ? html.slice(0, MAX_HTML - 20) + t('… (cortado)') : html;
 }
 const tidy = value =>
   value

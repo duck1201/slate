@@ -1,7 +1,7 @@
 //! O endereço local que a janela abre: a interface, as páginas publicadas e as ações.
 
 use crate::covers::Covers;
-use crate::desktop::{downloads_folder, free_name, open_with_system};
+use crate::desktop::{open_with_system, save_download};
 use crate::error::{Error, Result};
 use crate::export::export_file;
 use crate::pages::unquote;
@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 const MAX_BODY: usize = 500_000;
 const MAX_DOWNLOAD: usize = 64 * 1024 * 1024; // o mesmo que uma página pode ter
+const IDLE: Duration = Duration::from_secs(120); // conexão parada não prende um lugar para sempre
 const MAX_HEAD: usize = 64 * 1024;
 const BRIDGE: &str = "~ponte"; // os módulos que ligam a página à janela, em web/ponte
 pub const CLEAN: &str = "~limpa"; // a página com a fonte e sem a ponte, para virar PDF ou imagem
@@ -45,8 +46,8 @@ fn page_policy(origin: &str, address: &str) -> String {
 /// A janela, para quem está do lado do servidor. Só quem sabe a chave fala com ela.
 pub struct WindowLink {
     pub key: String,
-    /// O que a interface precisa saber ao nascer.
-    pub about: Value,
+    /// O que a interface precisa saber ao nascer. Ela pode nascer de novo com a janela aberta.
+    pub about: Box<dyn Fn() -> Value + Send + Sync>,
     pub send: Box<dyn Fn(Value) -> Result<Value> + Send + Sync>,
 }
 
@@ -54,11 +55,25 @@ struct Asked {
     method: String,
     parts: Vec<String>,
     query: String,
+    /// O outro lado não vai mandar mais nada por esta conexão.
+    last: bool,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
 }
 
 impl Asked {
+    /// O que dá para recusar antes de receber o corpo: um estranho não pode encher a memória.
+    fn refusal(&self, port: u16) -> Option<Reply> {
+        // Sem isto, um site qualquer poderia apontar o próprio domínio para 127.0.0.1.
+        let known = [format!("127.0.0.1:{port}"), format!("localhost:{port}")];
+        if !known.iter().any(|host| host == self.header("Host")) {
+            return Some(Reply::refused(403, tr!("bad_host")));
+        }
+        // Cabeçalho próprio exige preflight, que outra origem não consegue passar.
+        (self.method == "POST" && self.header("X-Slate") != "1")
+            .then(|| Reply::refused(403, tr!("bad_origin")))
+    }
+
     fn header(&self, name: &str) -> &str {
         self.headers
             .iter()
@@ -180,7 +195,11 @@ impl Server {
     }
 
     pub fn run(&self) {
-        for stream in self.listener.incoming().flatten() {
+        for stream in self.listener.incoming() {
+            let Ok(stream) = stream else {
+                sleep(Duration::from_millis(50)); // sem lugar para mais uma conexão: espera alguma sair
+                continue;
+            };
             if self.inside.stopping.load(Ordering::Relaxed) {
                 return;
             }
@@ -216,6 +235,7 @@ impl Drop for Running {
 fn read_request(
     stream: &mut TcpStream,
     rest: &mut Vec<u8>,
+    port: u16,
 ) -> std::result::Result<Option<Asked>, Reply> {
     let mut chunk = [0u8; 16 * 1024];
     let (mut asked, start) = loop {
@@ -238,6 +258,7 @@ fn read_request(
                             .map(str::to_owned)
                             .collect(),
                         query: query.to_owned(),
+                        last: head.version == Some(0),
                         headers: head
                             .headers
                             .iter()
@@ -256,6 +277,10 @@ fn read_request(
             Ok(size) => rest.extend_from_slice(&chunk[..size]),
         }
     };
+    asked.last |= asked.header("Connection").eq_ignore_ascii_case("close");
+    if let Some(reply) = asked.refusal(port) {
+        return Err(reply);
+    }
     let length = Some(asked.header("Content-Length"))
         .filter(|text| !text.is_empty())
         .unwrap_or("0");
@@ -271,6 +296,9 @@ fn read_request(
     };
     let length = length.parse().ok().filter(|size| *size <= limit);
     let length: usize = length.ok_or_else(|| Reply::refused(413, tr!("body_too_big")))?;
+    if length > 0 && asked.header("Expect").eq_ignore_ascii_case("100-continue") {
+        let _ = stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
+    }
     while rest.len() < start + length {
         match stream.read(&mut chunk) {
             Ok(0) | Err(_) => return Ok(None),
@@ -282,7 +310,8 @@ fn read_request(
     Ok(Some(asked))
 }
 
-fn send(stream: &mut TcpStream, reply: &Reply) -> std::io::Result<()> {
+/// `bare`: resposta a HEAD, que diz o tamanho e não leva o corpo.
+fn send(stream: &mut TcpStream, reply: &Reply, bare: bool) -> std::io::Result<()> {
     let mut head = format!(
         "HTTP/1.1 {} Slate\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
          X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n",
@@ -295,7 +324,9 @@ fn send(stream: &mut TcpStream, reply: &Reply) -> std::io::Result<()> {
     }
     head.push_str("\r\n");
     let mut whole = head.into_bytes();
-    whole.extend_from_slice(&reply.body);
+    if !bare {
+        whole.extend_from_slice(&reply.body);
+    }
     stream.write_all(&whole)
 }
 
@@ -316,14 +347,15 @@ fn file_inside(folder: &Path, names: &[String]) -> Result<PathBuf> {
 
 impl Inside {
     fn talk(&self, mut stream: TcpStream) {
+        let _ = stream.set_read_timeout(Some(IDLE));
         let _ = stream.set_nodelay(true); // sem isto cada resposta espera ~40 ms pelo ACK atrasado
         let mut rest = vec![];
         loop {
-            let asked = match read_request(&mut stream, &mut rest) {
+            let asked = match read_request(&mut stream, &mut rest, self.port) {
                 Ok(Some(asked)) => asked,
                 Ok(None) => return,
                 Err(reply) => {
-                    let _ = send(&mut stream, &reply.with("Connection", "close"));
+                    let _ = send(&mut stream, &reply.with("Connection", "close"), false);
                     let _ = stream.shutdown(Shutdown::Write);
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
                     let _ = std::io::copy(
@@ -333,25 +365,13 @@ impl Inside {
                     return;
                 }
             };
-            let known = [
-                format!("127.0.0.1:{}", self.port),
-                format!("localhost:{}", self.port),
-            ];
-            // Sem isto, um site qualquer poderia apontar o próprio domínio para 127.0.0.1.
-            if !known.iter().any(|host| host == asked.header("Host")) {
-                let _ = send(
-                    &mut stream,
-                    &Reply::refused(403, tr!("bad_host")).with("Connection", "close"),
-                );
-                return;
-            }
             let parts: Vec<&str> = asked.parts.iter().map(String::as_str).collect();
             if asked.method == "GET" && parts == ["api", "eventos"] {
                 let _ = self.events(&mut stream);
                 return;
             }
             let answer = match asked.method.as_str() {
-                "GET" => self.get(&asked, &parts),
+                "GET" | "HEAD" => self.get(&asked, &parts),
                 "POST" => self.post(&asked, &parts),
                 _ => Ok(Reply::refused(405, tr!("nothing_here"))),
             };
@@ -363,7 +383,7 @@ impl Inside {
                 };
                 Reply::refused(error.status(), text)
             });
-            if send(&mut stream, &reply).is_err() {
+            if send(&mut stream, &reply, asked.method == "HEAD").is_err() || asked.last {
                 return;
             }
         }
@@ -416,7 +436,7 @@ impl Inside {
         let mut about = json!({});
         let link = self.extras.window.as_ref();
         if let Some(link) = link.filter(|link| asked.query == format!("janela={}", link.key)) {
-            about["janela"] = link.about.clone();
+            about["janela"] = (link.about)();
             about["chave"] = json!(link.key);
         }
         let about = about
@@ -528,10 +548,6 @@ impl Inside {
     }
 
     fn post(&self, asked: &Asked, parts: &[&str]) -> Result<Reply> {
-        // Cabeçalho próprio exige preflight, que outra origem não consegue passar.
-        if asked.header("X-Slate") != "1" {
-            return Ok(Reply::refused(403, tr!("bad_origin")));
-        }
         if parts == ["api", "baixar"] {
             return self.keep_download(asked);
         }
@@ -565,26 +581,20 @@ impl Inside {
         }
     }
 
-    /// Um arquivo que a página criou. O nome vem dela: só a última parte vale, e nunca um arquivo oculto.
+    /// Um arquivo que a página criou. Quem abre depois é a pasta: o arquivo em si a pessoa ainda não viu.
     fn keep_download(&self, asked: &Asked) -> Result<Reply> {
-        let wanted = unquote(asked.query.strip_prefix("nome=").unwrap_or_default());
-        let name = wanted.rsplit(['/', '\\']).next().unwrap_or_default();
-        let name: String = name
-            .trim_start_matches('.')
-            .chars()
-            .filter(|letter| !letter.is_control())
-            .take(150)
-            .collect();
-        let name = if name.trim().is_empty() {
-            "download".to_owned()
-        } else {
-            name
-        };
-        let path = free_name(downloads_folder().join(name));
-        std::fs::write(&path, &asked.body)?;
-        let path = path.to_string_lossy().into_owned();
-        self.exported.lock().expect("salvos").insert(path.clone());
-        Ok(Reply::json(200, &json!({ "arquivo": path })))
+        let name = unquote(asked.query.strip_prefix("nome=").unwrap_or_default());
+        let path = save_download(&name, &asked.body)?;
+        let folder = path
+            .parent()
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .into_owned();
+        self.exported.lock().expect("salvos").insert(folder.clone());
+        Ok(Reply::json(
+            200,
+            &json!({ "arquivo": path.to_string_lossy(), "pasta": folder }),
+        ))
     }
 
     /// O que a janela pode mandar fazer numa página.

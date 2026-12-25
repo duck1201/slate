@@ -1,5 +1,5 @@
 /* Arquivo que a página cria na hora. A regra da janela impede o quadro de ir para blob: ou data:, e é ela que mantém a
-   página sem internet: em vez de afrouxar, o conteúdo vai por mensagem e quem salva é a janela. Só com gesto da pessoa. */
+   página sem internet: em vez de afrouxar, o conteúdo vai por mensagem e quem salva é a janela. */
 import { say } from './talk.js';
 
 const made = link => link.hasAttribute('download') && /^(blob|data):/.test(link.href);
@@ -14,9 +14,15 @@ addEventListener('click', event => {
   event.preventDefault();
   save(link);
 });
-/* o jeito mais comum: um link que nem entra na página, clicado por código */
-const click = HTMLAnchorElement.prototype.click;
+/* o jeito mais comum: um link que nem entra na página, clicado por código. O clique dele não chega até aqui */
+const loose = link => !link.isConnected && made(link);
+const { click, dispatchEvent } = HTMLAnchorElement.prototype;
 HTMLAnchorElement.prototype.click = function () {
-  if (this.isConnected || !made(this)) click.call(this);
-  else save(this);
+  if (loose(this)) save(this);
+  else click.call(this);
+};
+HTMLAnchorElement.prototype.dispatchEvent = function (event) {
+  const fine = dispatchEvent.call(this, event);
+  if (fine && event.type === 'click' && loose(this)) save(this);
+  return fine;
 };

@@ -18,7 +18,15 @@ use crate::tr;
 use crate::window::{draw, open_window, run_window};
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use std::ffi::OsString;
+use std::io::Write;
 use std::path::PathBuf;
+
+/// Como println, mas quem parou de ler a saída (um `| head`, por exemplo) não derruba o comando no meio.
+macro_rules! say {
+    ($($text:tt)*) => {
+        let _ = writeln!(std::io::stdout(), $($text)*);
+    };
+}
 
 /// O nome em inglês, o de sempre em português e o que faz. Sem ajuda, o comando é de uso interno.
 fn command(name: &'static str, portuguese: &'static str, help: String) -> Command {
@@ -33,6 +41,10 @@ fn command(name: &'static str, portuguese: &'static str, help: String) -> Comman
 fn option(name: &'static str, portuguese: &'static str) -> Arg {
     Arg::new(name).long(name).visible_alias(portuguese)
 }
+/// Um texto da pessoa: pode começar com "-".
+fn words(name: &'static str, portuguese: &'static str) -> Arg {
+    option(name, portuguese).allow_hyphen_values(true)
+}
 fn number(name: &'static str, portuguese: &'static str) -> Arg {
     option(name, portuguese).value_parser(value_parser!(u32))
 }
@@ -40,7 +52,7 @@ fn flag(name: &'static str, portuguese: &'static str) -> Arg {
     option(name, portuguese).action(ArgAction::SetTrue)
 }
 fn many(name: &'static str, portuguese: &'static str) -> Arg {
-    option(name, portuguese).action(ArgAction::Append)
+    words(name, portuguese).action(ArgAction::Append)
 }
 fn id() -> Arg {
     Arg::new("id").required(true)
@@ -53,10 +65,11 @@ fn file(name: &'static str) -> Arg {
 
 fn publishing(command: Command) -> Command {
     command.args([
-        option("title", "titulo"),
+        words("title", "titulo"),
         Arg::new("id").long("id").help(tr!("help_id")),
         number("base", "sobre").help(tr!("help_base")),
         number("solves", "atende")
+            .action(ArgAction::Append)
             .num_args(1..)
             .value_name("N")
             .help(tr!("help_solves")),
@@ -73,7 +86,7 @@ fn parser() -> Command {
         .required(true);
     let commands = [
         publishing(command("publish", "publicar", tr!("help_publish")).arg(file("source")))
-            .arg(option("note", "nota").help(tr!("help_note"))),
+            .arg(words("note", "nota").help(tr!("help_note"))),
         publishing(
             command("options", "opcoes", tr!("help_options")).arg(file("source").num_args(1..)),
         )
@@ -204,7 +217,7 @@ fn announce(
     line: String,
     warnings: &[String],
 ) -> Result<()> {
-    println!(
+    say!(
         "id: {}\n{}\n{line}",
         page.id,
         tr!("out_version", number = page.live)
@@ -217,10 +230,10 @@ fn announce(
         .filter(|item| item.estado == State::Entregue);
     let open = joined(&open.map(|item| item.n).collect::<Vec<_>>());
     if !open.is_empty() {
-        println!("{}", tr!("still_open", numbers = open, id = page.id));
+        say!("{}", tr!("still_open", numbers = open, id = page.id));
     }
     for warning in warnings {
-        println!("{}", tr!("out_warning", text = warning));
+        say!("{}", tr!("out_warning", text = warning));
     }
     if given.get_flag("no-open") {
         Ok(())
@@ -231,9 +244,12 @@ fn announce(
 
 fn print_pages(pages: &[Page]) {
     for page in pages {
-        println!(
+        say!(
             "{}\tv{}\t{}\t{}",
-            page.id, page.live, page.updated, page.title
+            page.id,
+            page.live,
+            page.updated,
+            page.title
         );
     }
 }
@@ -241,14 +257,14 @@ fn print_pages(pages: &[Page]) {
 fn show(store: &Store, id: &str) -> Result<()> {
     let page = store.get(id)?;
     let folder = store.version_dir(id, None)?;
-    println!(
+    say!(
         "id: {id}\n{}\n{}",
         tr!("out_title", title = page.title),
         tr!("out_version", number = page.live)
     );
-    println!("{}", tr!("out_folder", path = folder.display()));
+    say!("{}", tr!("out_folder", path = folder.display()));
     for version in page.versions.iter().rev() {
-        println!(
+        say!(
             "{}",
             format!("  v{}  {}  {}", version.n, version.created, version.note).trim_end()
         );
@@ -259,7 +275,7 @@ fn show(store: &Store, id: &str) -> Result<()> {
 fn ask(store: &Store, given: &ArgMatches, id: &str) -> Result<()> {
     if given.get_flag("withdraw") {
         store.questions.withdraw(id)?;
-        println!("{}", tr!("question_withdrawn"));
+        say!("{}", tr!("question_withdrawn"));
         return Ok(());
     }
     let (answers, styles) = (texts(given, "answer"), texts(given, "css"));
@@ -270,7 +286,7 @@ fn ask(store: &Store, given: &ArgMatches, id: &str) -> Result<()> {
         &styles,
         text(given, "where"),
     )?;
-    println!("{}", tr!("question_shown", id = id));
+    say!("{}", tr!("question_shown", id = id));
     if given.get_flag("no-open") {
         Ok(())
     } else {
@@ -337,11 +353,11 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<()> {
             let page = store
                 .publisher
                 .restore(id, version("number").unwrap_or(0))?;
-            println!("{}", tr!("out_version", number = page.live));
+            say!("{}", tr!("out_version", number = page.live));
         }
         "export" => {
             let folder = store.export(id, &path(given, "target"), version("version"))?;
-            println!("{}", tr!("out_folder", path = folder.display()));
+            say!("{}", tr!("out_folder", path = folder.display()));
         }
         "save" => {
             let target = path(given, "target");
@@ -353,24 +369,24 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<()> {
             let number =
                 version("version").map_or_else(|| store.get(id).map(|page| page.live), Ok)?;
             let file = export_file(&store, id, number, &kind, Some(&target))?;
-            println!("{}", tr!("out_file", path = file.display()));
+            say!("{}", tr!("out_file", path = file.display()));
         }
         "delete" => {
             store.delete(id)?;
-            println!("{}", tr!("out_deleted", id = id));
+            say!("{}", tr!("out_deleted", id = id));
         }
         "recover" => {
             store.recover(id)?;
-            println!("{}", tr!("out_recovered", id = id));
+            say!("{}", tr!("out_recovered", id = id));
         }
         "wait" => {
             let items = wait_requests(&store, id)?;
-            println!("{}", describe_requests(&store, &store.get(id)?, &items)?);
+            say!("{}", describe_requests(&store, &store.get(id)?, &items)?);
         }
         "requests" => {
             let items = store.requests.take(id, false)?;
             let none = items.is_empty();
-            println!(
+            say!(
                 "{}",
                 if none {
                     tr!("no_requests")
@@ -382,14 +398,16 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<()> {
         "done" => {
             let solved = numbers(given, "numbers");
             store.requests.finish(id, &solved)?;
-            println!("{}", tr!("out_done", numbers = joined(&solved)));
+            say!("{}", tr!("out_done", numbers = joined(&solved)));
         }
-        "memory" => println!("{}", to_json(&store.notes.memory(id)?)),
+        "memory" => {
+            say!("{}", to_json(&store.notes.memory(id)?));
+        }
         "install" => {
             if cfg!(target_os = "linux") {
-                println!("{}", tr!("out_installed", path = install()?.display()));
+                say!("{}", tr!("out_installed", path = install()?.display()));
             }
-            println!(
+            say!(
                 "{}",
                 tr!("out_installed", path = install_skill()?.display())
             );
@@ -409,7 +427,7 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<()> {
                     ..Extras::default()
                 },
             )?;
-            println!("{}", server.url);
+            say!("{}", server.url);
             server.run();
         }
         "window" => run_window(&store, id, given.get_flag("notify"))?,

@@ -61,7 +61,7 @@ const row = page => {
     make('div', { className: 'text' }, make('span', {}, page.title), make('small', {}, ...info, signal(page))),
   );
   if (isCurrent) link.setAttribute('aria-current', 'page');
-  if (isNew) link.setAttribute('aria-label', page.title + ', novidade');
+  if (isNew) link.setAttribute('aria-label', t('{title}, novidade', { title: page.title }));
   link.onclick = event => {
     event.preventDefault();
     choose(page.id);

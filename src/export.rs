@@ -103,6 +103,7 @@ pub fn draw_apart(store: &Store, id: &str, what: &str, target: &Path, look: Look
         if begin.elapsed() > LIMIT {
             let _ = child.kill();
             let _ = child.wait();
+            crate::disk::remove(target);
             return Err(Error::new(tr!("too_slow")));
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -110,6 +111,7 @@ pub fn draw_apart(store: &Store, id: &str, what: &str, target: &Path, look: Look
     if status.success() && target.is_file() {
         return Ok(());
     }
+    crate::disk::remove(target); // o que saiu pela metade não serve
     let said = reader.join().unwrap_or_default();
     let reason = said
         .lines()

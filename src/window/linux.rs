@@ -20,7 +20,7 @@ use javascriptcore::ValueExt;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tao::platform::unix::WindowExtUnix;
 use tao::window::Window;
 use webkit2gtk::{
@@ -89,7 +89,10 @@ pub fn attach(
     home: &str,
 ) -> wry::Result<WebView> {
     let gtk_window = window.gtk_window();
-    gtk_window.set_decorated(true); // com a barra vazia que o tao já pôs
+    if gtk_window.titlebar().is_none() {
+        gtk_window.set_titlebar(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0))); // fora do Wayland o tao não põe
+    }
+    gtk_window.set_decorated(true); // com a barra vazia, o GTK desenha só a sombra e as bordas
     if let (Some(settings), Some(screen)) = (gtk::Settings::default(), gdk::Screen::default()) {
         settings.set_gtk_application_prefer_dark_theme(true);
         let style = gtk::CssProvider::new();
@@ -109,6 +112,8 @@ pub fn attach(
     guard_links(&native, home.to_owned());
     keep_downloads(&native);
     listen_keys(gtk_window, messenger.clone());
+    survive_crashes(&native);
+    leave_in_order(messenger.clone());
     let (title, tell) = (gtk_window.clone(), messenger.clone());
     native.connect_title_notify(move |view| {
         title.set_title(
@@ -126,6 +131,31 @@ pub fn attach(
         Propagation::Proceed
     });
     Ok(view)
+}
+
+/// Uma página pode derrubar o processo que desenha tudo. Recarrega, a não ser que ela caia logo de novo.
+fn survive_crashes(view: &webkit2gtk::WebView) {
+    let last = Cell::new(None::<Instant>);
+    view.connect_web_process_terminated(move |view, _| {
+        let again = last
+            .replace(Some(Instant::now()))
+            .is_some_and(|before| before.elapsed() < Duration::from_secs(10));
+        if !again {
+            view.reload();
+        }
+    });
+}
+
+/// Fim da sessão, ou um kill: fecha como se a pessoa tivesse fechado.
+fn leave_in_order(messenger: Messenger) {
+    const SIGNALS: [i32; 3] = [1, 2, 15]; // HUP, INT e TERM
+    for signal in SIGNALS {
+        let messenger = messenger.clone();
+        glib_unix::unix_signal_add_local(signal, move || {
+            let _ = messenger.send_event(Message::Close);
+            glib::ControlFlow::Continue
+        });
+    }
 }
 
 /// O WebKit segura a página perto de 60 quadros; assim ela acompanha o monitor.

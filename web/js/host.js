@@ -3,6 +3,7 @@ class Browser {
   controls = null;
   ownBar = false;
   startsWithList = true;
+  startsFull = false;
   canPhotograph = false;
   canReopen = false;
 
@@ -12,6 +13,7 @@ class Browser {
   notify() {}
   reopen() {}
   rememberList() {}
+  openLink() {}
   drag() {}
   control() {}
   toggleFullscreen() {
@@ -25,10 +27,11 @@ class SlateWindow {
   #key;
   #photos = Promise.resolve();
 
-  constructor({ controles, barra, lista, foto }, key) {
+  constructor({ controles, barra, lista, foto, cheia }, key) {
     this.controls = controles;
     this.ownBar = barra; // a barra do HTML é também a da janela: arrastar move, dois cliques maximizam
     this.startsWithList = lista;
+    this.startsFull = cheia;
     this.canPhotograph = foto;
     this.#key = key;
   }
@@ -44,12 +47,10 @@ class SlateWindow {
 
   /* devolve o nome da foto, ou vazio: sem foto o pedido segue do mesmo jeito. Uma de cada vez */
   photograph(box) {
-    const late = new Promise(resolve => {
-      setTimeout(resolve, 700, {});
-    });
+    const late = () => new Promise(resolve => setTimeout(resolve, 700, {})); // conta de quando chega a vez dela
     const area = [box.x, box.y, box.width, box.height].map(Math.round);
     this.#photos = this.#photos
-      .then(() => Promise.race([this.#send('foto', { area }), late]))
+      .then(() => Promise.race([this.#send('foto', { area }), late()]))
       .then(
         ({ foto }) => foto || '',
         () => '',
@@ -65,6 +66,9 @@ class SlateWindow {
   }
   rememberList(aberta) {
     this.#send('lista', { aberta });
+  }
+  openLink(url) {
+    this.#send('link', { url });
   }
   drag() {
     this.#send('arrastar');

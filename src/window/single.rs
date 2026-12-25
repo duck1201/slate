@@ -1,16 +1,14 @@
 //! Janela única por acervo: a segunda chamada fala com a que já está aberta.
 
 use crate::disk::{Disk, remove};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::store::Store;
-use crate::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs::{File, TryLockError};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
-use std::thread::sleep;
 use std::time::Duration;
 
 /// Onde a janela aberta atende, e a chave de quem pode falar com ela.
@@ -55,18 +53,12 @@ impl Owner {
     }
 }
 
-/// Manda um recado à janela aberta. Ela pode ainda estar nascendo: insiste um pouco.
-pub fn call(store: &Store, message: &Value) -> Result<()> {
-    for _ in 0..50 {
-        let door = Disk::read_json::<Door>(&store.root.join(".janela.porta"))
-            .ok()
-            .flatten();
-        if door.is_some_and(|door| post(&door, message).unwrap_or(false)) {
-            return Ok(());
-        }
-        sleep(Duration::from_millis(100));
-    }
-    Err(Error::new(tr!("window_silent")))
+/// Manda um recado à janela aberta. Devolve se ela recebeu: pode estar nascendo ou já de saída.
+pub fn call(store: &Store, message: &Value) -> bool {
+    let door = Disk::read_json::<Door>(&store.root.join(".janela.porta"))
+        .ok()
+        .flatten();
+    door.is_some_and(|door| post(&door, message).unwrap_or(false))
 }
 
 fn post(door: &Door, message: &Value) -> std::io::Result<bool> {

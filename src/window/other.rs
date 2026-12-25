@@ -1,7 +1,7 @@
 //! Windows e Mac, por enquanto só com o essencial: sem foto do que está na tela, sem capas e sem avisos do sistema.
 
 use super::{Message, Messenger};
-use crate::desktop::{downloads_folder, free_name, open_with_system};
+use crate::desktop::{downloads_folder, free_name};
 use crate::error::{Error, Result};
 use crate::export::Look;
 use crate::store::Store;
@@ -23,10 +23,10 @@ pub fn controls() -> Vec<&'static str> {
 pub fn attach(
     builder: WebViewBuilder,
     window: &Window,
-    _: &Messenger,
+    messenger: &Messenger,
     home: &str,
 ) -> wry::Result<WebView> {
-    let home = home.to_owned();
+    let (home, asked) = (home.to_owned(), messenger.clone());
     builder
         .with_download_started_handler(|address, path| {
             let named = path
@@ -52,13 +52,8 @@ pub fn attach(
                 .iter()
                 .any(|start| url.starts_with(start))
         })
-        .with_new_window_req_handler(|url, _| {
-            if ["http:", "https:", "mailto:"]
-                .iter()
-                .any(|start| url.starts_with(start))
-            {
-                open_with_system(&url);
-            }
+        .with_new_window_req_handler(move |url, _| {
+            let _ = asked.send_event(Message::Link(url)); // sem saber se houve clique, quem decide é a pessoa
             NewWindowResponse::Deny
         })
         .build(window)

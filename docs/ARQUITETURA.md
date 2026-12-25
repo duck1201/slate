@@ -5,17 +5,17 @@ publicada) fica atrás de um adaptador, e só ele sabe as manhas.
 
 ## Pastas
 
-| Pasta | O que tem |
-| --- | --- |
-| `src/` | O programa, em Rust |
-| `src/window/` | A janela. `linux.rs` guarda as manhas do GTK e do WebKit; `other.rs`, o mínimo para Windows e Mac |
-| `textos/` | Um arquivo por idioma |
-| `web/js/` | A interface, em módulos |
-| `web/css/` | O estilo, um arquivo por parte da tela |
-| `web/ponte/` | Os módulos que entram em cada página servida à janela |
-| `icones/` | O ícone do programa |
-| `skill/` | O que ensina o Claude Code a usar o Slate |
-| `tests/` | Comandos e servidor, interface no WebKit, janela de verdade. `slate.py` é o programa visto pelos testes |
+| Pasta         | O que tem                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------- |
+| `src/`        | O programa, em Rust                                                                                     |
+| `src/window/` | A janela. `linux.rs` guarda as manhas do GTK e do WebKit; `other.rs`, o mínimo para Windows e Mac       |
+| `textos/`     | Um arquivo por idioma                                                                                   |
+| `web/js/`     | A interface, em módulos                                                                                 |
+| `web/css/`    | O estilo, um arquivo por parte da tela                                                                  |
+| `web/ponte/`  | Os módulos que entram em cada página servida à janela                                                   |
+| `icones/`     | O ícone do programa                                                                                     |
+| `skill/`      | O que ensina o Claude Code a usar o Slate                                                               |
+| `tests/`      | Comandos e servidor, interface no WebKit, janela de verdade. `slate.py` é o programa visto pelos testes |
 
 ## Miolo
 
@@ -64,6 +64,10 @@ O executável leva dentro a interface, a fonte, os textos e a skill.
 - **tao e wry, sem Tauri:** o Slate já tem servidor próprio. O resto do Tauri seria peso e mais uma porta para as páginas.
 - **`fsync` antes de trocar arquivo:** queda de energia deixava página vazia.
 - **PDF:** o WebKit imprime cada pixel com 0,8 ponto, e a impressora em arquivo do GTK só atende em inglês.
+- **Aberta já maximizada**, a janela restaurada cai com o canto no meio da tela. É o GNOME que escolhe o lugar, igual para
+  toda janela GTK, e no Wayland o programa não opina.
+- **Gesto da pessoa:** o WebKit conta como gesto até a chamada que a janela faz na interface, e vale por uns 5 s em qualquer
+  lugar. `web/js/gesture.js` separa o que foi na página.
 - **Parte com `inert`** some do teste de clique: `places.switchedOff` procura pela posição.
 - **Botão desativado** não recebe clique: a escolha de elemento usa eventos de ponteiro.
 
@@ -73,4 +77,6 @@ O teste da janela cobre rolagem, desenho, teclado, arrastar pela barra, maximiza
 em `src/window`, confira também: redimensionar pela borda, acento enquanto digita, aviso do sistema e o clique nele, reabrir
 pelo aviso de atualização, link externo e download.
 Ao mexer na animação do menu lateral, olhe numa tela acima de 60 Hz: a sessão de teste só desenha a 60.
-Windows e Mac: compilam no GitHub, e ninguém abriu a janela numa máquina de verdade.
+Windows e Mac: compilam no GitHub, e ninguém abriu a janela numa máquina de verdade. No Windows, `slate wait` ainda não percebe
+quando a sessão que o chamou morre, e a página fica marcada como atendida até ele ser encerrado.
+Capa e foto de uma página muito lenta: o prazo de 700 ms conta de quando chega a vez dela; só dá para ver numa máquina carregada.

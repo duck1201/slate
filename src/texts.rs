@@ -61,15 +61,30 @@ pub fn interface() -> &'static Map<String, Value> {
 }
 
 pub fn text(key: &str, values: &[(&str, String)]) -> String {
-    let mut text = table("programa")
+    let form = table("programa")
         .get(key)
         .and_then(Value::as_str)
-        .unwrap_or(key)
-        .to_owned();
-    for (name, value) in values {
-        text = text.replace(&format!("{{{name}}}"), value);
+        .unwrap_or(key);
+    // uma passada só: o que a pessoa escreveu entre chaves não é lacuna
+    let mut parts = form.split('{');
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let found = part.split_once('}').and_then(|(name, rest)| {
+            let (_, value) = values.iter().find(|(known, _)| *known == name)?;
+            Some((value, rest))
+        });
+        match found {
+            Some((value, rest)) => {
+                out.push_str(value);
+                out.push_str(rest);
+            }
+            None => {
+                out.push('{');
+                out.push_str(part);
+            }
+        }
     }
-    text
+    out
 }
 
 /// Só o nome do texto, ou o nome e o que entra em cada lacuna.

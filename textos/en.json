@@ -381,6 +381,12 @@
     "Mais um": "One more",
     "Enviar (Enter). Shift+Enter quebra a linha": "Send (Enter). Shift+Enter breaks the line",
     "Idioma": "Language",
-    "{name} salvo em {pasta}": "{name} saved in {pasta}"
+    "{name} salvo em {pasta}": "{name} saved in {pasta}",
+    "Abrir a pasta": "Open the folder",
+    "A página quer salvar “{name}”": "The page wants to save “{name}”",
+    "Salvar": "Save",
+    "{title}, novidade": "{title}, new",
+    "… (cortado)": "… (cut)",
+    "Abrir {url} no navegador?": "Open {url} in the browser?"
   }
 }

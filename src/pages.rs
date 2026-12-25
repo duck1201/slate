@@ -3,7 +3,7 @@
 use crate::disk::Files;
 use crate::error::{Error, Result};
 use crate::tr;
-use html5gum::{DefaultEmitter, Token, Tokenizer};
+use html5gum::{State, Token, Tokenizer, naive_next_state};
 use regex::Regex;
 use std::collections::BTreeSet;
 use std::fs;
@@ -50,12 +50,15 @@ fn loads(tag: &[u8]) -> Option<&'static [u8]> {
 }
 
 fn scan_page(html: &str) -> Scan {
-    let mut emitter = DefaultEmitter::default();
-    emitter.naively_switch_states(true);
+    let mut tokens = Tokenizer::new(html);
     let (mut scan, mut in_title, mut svg) = (Scan::default(), false, 0u32);
-    for Ok(token) in Tokenizer::new_with_emitter(html, emitter) {
+    while let Some(Ok(token)) = tokens.next() {
         match token {
             Token::StartTag(tag) => {
+                // dentro de um desenho, <style/> e <title/> já vêm fechados
+                if svg == 0 || !tag.self_closing {
+                    tokens.set_state(naive_next_state(&tag.name).unwrap_or(State::Data));
+                }
                 match &tag.name[..] {
                     b"svg" if !tag.self_closing => svg += 1,
                     b"title" if svg == 0 => in_title = true,
@@ -91,6 +94,7 @@ pub fn unquote(text: &str) -> String {
     while place < raw.len() {
         let code = raw
             .get(place + 1..place + 3)
+            .filter(|pair| pair.iter().all(u8::is_ascii_hexdigit)) // from_str_radix aceitaria um "+"
             .and_then(|pair| std::str::from_utf8(pair).ok());
         match code
             .filter(|_| raw[place] == b'%')
@@ -311,6 +315,15 @@ pub fn text_spots(source: &str, text: &str, is_html: bool) -> Vec<Spot> {
 
 pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// O que vem da página, numa linha só e sem caractere de controle: assim ela não cria linhas no texto da sessão.
+pub fn tame(text: &str) -> String {
+    let visible: String = text
+        .chars()
+        .map(|letter| if letter.is_control() { ' ' } else { letter })
+        .collect();
+    one_line(&visible)
 }
 
 /// Corta por letras, não por bytes.

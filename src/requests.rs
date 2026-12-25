@@ -4,7 +4,7 @@
 
 use crate::disk::{Disk, remove};
 use crate::error::{Error, Result};
-use crate::pages::cut;
+use crate::pages::{cut, tame};
 use crate::shelf::{OPTION_KEYS, Shelf, now};
 use crate::tr;
 use serde::{Deserialize, Serialize};
@@ -99,7 +99,7 @@ fn field(item: &Value, name: &str) -> String {
 }
 
 fn clean_element(item: &Value) -> Element {
-    let short = |name, size| cut(&field(item, name), size);
+    let short = |name, size| cut(&tame(&field(item, name)), size);
     Element {
         seletor: short("seletor", 600),
         trecho: short("trecho", 300),
@@ -136,7 +136,7 @@ fn clean_wish(wish: &Value, silent: bool) -> Result<Clean> {
     let option = field(wish, "opcao");
     let clean = Wish {
         pedido: text,
-        contexto: cut(&field(wish, "contexto"), 300),
+        contexto: cut(&tame(&field(wish, "contexto")), 300),
         rabisco: wish["rabisco"] == true,
         opcao: if OPTION_KEYS.contains(&option.as_str()) {
             option
@@ -172,7 +172,12 @@ impl RequestBox {
     }
 
     fn all(&self, id: &str) -> Result<Vec<Request>> {
-        Ok(Disk::read_json(&self.shelf.folder(id)?.join("pedidos.json"))?.unwrap_or_default())
+        let path = self.shelf.folder(id)?.join("pedidos.json");
+        let mut items: Vec<Request> = Disk::read_json(&path)?.unwrap_or_default();
+        for item in items.iter_mut().filter(|item| item.wish.foto) {
+            item.wish.fotos = item.wish.fotos.max(1);
+        }
+        Ok(items)
     }
 
     fn write(&self, id: &str, items: &[Request]) -> Result<()> {
@@ -356,8 +361,7 @@ impl RequestBox {
     }
 
     pub fn photos(&self, id: &str, item: &Request) -> Vec<PathBuf> {
-        let count = item.wish.fotos.max(usize::from(item.wish.foto));
-        (1..=count)
+        (1..=item.wish.fotos)
             .map(|place| self.photo_path(id, item.n, place))
             .filter(|path| path.is_file())
             .collect()
