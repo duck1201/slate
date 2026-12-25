@@ -11,7 +11,7 @@ const reveals = new WeakMap(),
   handlers = new Map(),
   arrivals = [];
 
-export const shown = slot => $(slot).querySelector('iframe:not(.loading, .leaving)');
+export const shown = slot => $(slot).querySelector('iframe:not(.loading, .leaving, .gone)');
 export const tellFrame = (frame, data) => frame?.contentWindow?.postMessage({ slate: data }, '*');
 /* o quadro com que a pessoa está lidando: a página, ou a opção vista de perto no lugar dela */
 let front = null;
@@ -47,6 +47,7 @@ addEventListener('message', event => {
   if (data.tipo === 'pronto') {
     const reveal = reveals.get(frame);
     if (reveal) reveal(typeof data.fundo === 'string' ? data.fundo : '');
+    arrived(frame, 'pronto');
     return;
   }
   const waiting = answers.get(frame);
@@ -86,8 +87,31 @@ const late = new Set();
 const drawBusy = () =>
   $('busy').classList.toggle(
     'on',
-    [...late].some(frame => frame.isConnected),
+    [...late].some(frame => frame.isConnected && !frame.closest('.gone')),
   );
+
+/* tira um quadro, ou algo com quadros dentro, sem cancelar o que ainda carrega. Cancelar no meio derruba o processo de
+   rede do WebKit (CVE-2025-12105 da libsoup), e nenhuma página abre até ele voltar. Some da vista já; do documento, depois */
+const pending = new WeakMap(), // quadro: sinais que faltam para ele ter carregado tudo
+  gone = new Set();
+const framesIn = node => (node.localName === 'iframe' ? [node] : [...node.querySelectorAll('iframe')]);
+const stillLoads = node => framesIn(node).some(frame => pending.get(frame)?.size);
+function bury(node) {
+  gone.delete(node);
+  node.remove();
+}
+export function retire(node) {
+  if (gone.has(node)) return;
+  if (!stillLoads(node)) return node.remove();
+  gone.add(node);
+  node.classList.add('gone');
+  drawBusy();
+  setTimeout(bury, PATIENCE, node);
+}
+function arrived(frame, sign) {
+  pending.get(frame)?.delete(sign);
+  for (const node of gone) if (!stillLoads(node)) bury(node);
+}
 
 /* carrega a página num quadro e chama ready uma vez, quando ela já está montada */
 export function load(frame, url, ready) {
@@ -103,10 +127,14 @@ export function load(frame, url, ready) {
     late.delete(frame);
     drawBusy();
     if (ground) frame.style.backgroundColor = ground; // a cor da própria página: sem clarão branco antes do desenho
-    if (frame.isConnected) ready();
+    if (frame.isConnected && !frame.closest('.gone')) ready();
   };
   reveals.set(frame, reveal); // a ponte avisa antes do load, que espera imagens
-  frame.onload = () => setTimeout(reveal, 500); // reserva: quem manda é o "pronto", que vem com a ponte já ouvindo
+  pending.set(frame, new Set(['load', 'pronto'])); // a ponte chega por import(), que o load não espera
+  frame.onload = () => {
+    setTimeout(reveal, 500); // reserva: quem manda é o "pronto", que vem com a ponte já ouvindo
+    arrived(frame, 'load');
+  };
   setTimeout(reveal, PATIENCE);
   frame.src = url;
 }
@@ -142,9 +170,7 @@ async function show(slot, url, { force, keep, still } = {}) {
   const turn = ++turns[slot],
     kept = keep && (await askFrame(shown(slot), { tipo: 'estado?' }, 'estado'));
   if (turn !== turns[slot]) return;
-  $(slot)
-    .querySelectorAll('.loading')
-    .forEach(frame => frame.remove());
+  $(slot).querySelectorAll('.loading').forEach(retire);
   const frame = make('iframe', { className: 'loading', title: 'Conteúdo da página' });
   const ready = async () => {
     if (kept)
@@ -153,9 +179,9 @@ async function show(slot, url, { force, keep, still } = {}) {
         { ...kept, tipo: 'restaurar', campos: keep === FIELDS_AND_SCROLL ? kept.campos : [] },
         'restaurado',
       );
-    if (!frame.isConnected) return;
-    const others = [...$(slot).querySelectorAll('iframe')].filter(other => other !== frame),
-      drop = () => others.forEach(other => other.remove());
+    if (!frame.isConnected || gone.has(frame)) return;
+    const others = [...$(slot).querySelectorAll('iframe:not(.gone)')].filter(other => other !== frame),
+      drop = () => others.forEach(retire);
     for (const other of others) other.className = 'leaving';
     frame.className = '';
     if (still) drop();
@@ -175,9 +201,7 @@ const pageOf = url => url.split('/')[2];
 function clear(slot) {
   wanted[slot] = '';
   turns[slot]++;
-  $(slot)
-    .querySelectorAll('iframe')
-    .forEach(frame => frame.remove());
+  $(slot).querySelectorAll('iframe').forEach(retire);
   if (slot === 'slot') land();
 }
 /* com as opções já por cima, uma página que não é a delas não tem por que continuar viva embaixo */

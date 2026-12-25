@@ -48,6 +48,9 @@ sessão. `covers` faz as capas da lista e as miniaturas das opções, num proces
   carrega quando é vista (`options.bring`).
 - **Troca de tela:** a nova aparece por cima e a antiga só sai no fim (`frames.appear`). Apagar as duas ao mesmo tempo
   deixa o fundo à mostra e parece piscar.
+- **Nunca cancelar um carregamento:** quem sai de cena passa por `frames.retire`, que espera ele terminar. Cancelar no
+  meio derruba o processo de rede do WebKit: é a CVE-2025-12105 da libsoup, sem correção no Debian 13 (3.6.5-3). Antes
+  disso, trocar de página depressa derrubava umas seis vezes por minuto.
 - **Páginas vivas pesam:** na tela, só a que a pessoa vê e as opções que ela já abriu. Miniatura e capa são imagens.
 - **Coleta de lixo:** só na thread principal (`toolkit.collect_on_main_loop`). Numa thread do servidor ela pode
   destruir um objeto do WebKit e abortar o programa.
@@ -66,5 +69,3 @@ cliques para maximizar, redimensionar, F11 e Esc, desenhar e ver o traço na fot
 nele, reabrir pelo aviso de atualização, link externo e download.
 Ao mexer na animação do menu lateral, olhe numa tela acima de 60 Hz: a sessão de teste só desenha a 60.
 
-**Em aberto:** em cerca de uma a cada cinco rodadas da suíte, um processo auxiliar do WebKit cai com erro de memória
-("corrupted double-linked list") e é recriado. Os testes passam e a janela segue de pé; a causa não foi achada.

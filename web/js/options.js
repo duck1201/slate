@@ -3,7 +3,7 @@ import { $, make, move, calm } from './dom.js';
 import { act } from './api.js';
 import { toast, guard } from './notices.js';
 import { state, offering, current, pin, render, leave, onRender } from './state.js';
-import { onMessage, setFront, load, appear, arrive, landed, clearOther } from './frames.js';
+import { onMessage, setFront, load, appear, arrive, landed, clearOther, retire } from './frames.js';
 import { refresh } from './updates.js';
 import { askAbout, asking, cancelAsking, startAsking, drawAsk } from './asking/composer.js';
 
@@ -192,12 +192,12 @@ function close() {
   old.inert = true;
   old.after(next);
   if (unveil)
-    old.remove(); // nem chegou a aparecer
+    retire(old); // nem chegou a aparecer
   else outgoing.add(old);
   unveil = null;
 }
 function forget() {
-  for (const old of outgoing) old.remove();
+  for (const old of outgoing) retire(old);
   outgoing.clear();
 }
 /* a página chegou por baixo: o que ficou por cima dissolve */

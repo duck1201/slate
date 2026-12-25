@@ -57,6 +57,11 @@ body.closed #stage {
 #stage iframe.loading {
   opacity: 0;
 }
+/* só espera terminar de carregar para sair do documento */
+#stage .gone {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
 body.only {
   grid-template: 0 minmax(0, 1fr) / 0 minmax(0, 1fr);
 }

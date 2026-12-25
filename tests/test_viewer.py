@@ -21,7 +21,7 @@ from gi.repository import GLib, Gtk, WebKit2
 import slate
 from app.covers import Covers
 from app.exporting import draw_cover
-from app.server import Handler
+from app.server import Actions, Handler
 
 gc.disable()  # como na janela: objeto do WebKit só pode ser coletado na thread principal
 
@@ -509,12 +509,38 @@ class ViewerTest(unittest.TestCase):
         self.open(first)
         self.showing(first, 1)
         busy = "getComputedStyle(document.getElementById('busy')).visibility === 'visible'"
-        self.assertFalse(self.js(busy))
+        self.until("!(" + busy + ")", 1)  # se a primeira também demorou, ele ainda está apagando
         self.js(f"location.hash = '{second}'; 1")
         self.until(busy, 0.9)
         self.assertTrue(self.js(f"shown('slot').src.includes('{first}')"))  # a de antes continua na tela
         self.showing(second, 1)
         self.until("!(" + busy + ")", 1)
+
+    def test_leaving_a_page_that_is_still_loading_never_cuts_its_request(self):
+        """Cancelar no meio derruba o processo de rede do WebKit (CVE-2025-12105 na libsoup do Debian 13)."""
+        first, slow, last = (self.publish(name) for name in ("Primeira", "Lenta", "Última"))
+        original, ended = Handler._page, []
+
+        def late(handler, folder, address, names):
+            if slow in address and not names:
+                time.sleep(0.8)
+            original(handler, folder, address, names)
+            if slow in address and not names:
+                ended.append(address)
+
+        self.addCleanup(setattr, Handler, "_page", original)
+        Handler._page = late
+        self.open(first)
+        self.showing(first, 1)
+        self.js(f"location.hash = '{slow}'; 1")
+        self.pause(200)
+        self.js(f"location.hash = '{last}'; 1")
+        self.until(f"shown('slot').src.includes('{last}')", 0.5)  # a pessoa não espera pela que largou
+        waiting = f"[...document.querySelectorAll('#slot iframe')].some(f => f.src.includes('{slow}'))"
+        self.assertEqual((self.js(waiting), ended), (True, []))
+        self.until(f"!{waiting}", 3)
+        self.assertEqual(len(ended), 1)
+        self.showing(last, 1)
 
     def test_page_brings_its_own_background_so_nothing_flashes_white(self):
         page = self.publish("Escura", "<style>body{background:#123456}</style><p>x")
@@ -1213,6 +1239,23 @@ class ViewerTest(unittest.TestCase):
             (answer["tipo"], answer["pedido"], answer["css"]), ("resposta", "Mais junto", "#lista{gap:4px}")
         )
         self.assertTrue(self.js("document.getElementById('requests').hidden"), "resposta não é pedido")
+
+    def test_chosen_answer_stays_on_the_page_when_the_news_arrives_before_the_reply(self):
+        original = Actions.responder
+
+        def late(actions, page_id, data):
+            result = original(actions, page_id, data)
+            time.sleep(0.8)  # o acervo já mudou, e a janela fica sabendo por outro caminho
+            return result
+
+        self.addCleanup(setattr, Actions, "responder", original)
+        Actions.responder = late
+        self.asked()
+        self.click("#question-answers button")
+        self.until("document.getElementById('question').hidden", 0.7)
+        self.assertEqual(self.seen_gap(), "4px")
+        self.until("document.getElementById('toast-text').textContent.startsWith('Resposta guardada')")
+        self.assertEqual(self.seen_gap(), "4px")
 
     def test_question_can_wait_and_be_answered_in_words(self):
         page = self.asked()

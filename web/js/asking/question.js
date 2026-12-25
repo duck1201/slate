@@ -11,6 +11,7 @@ import { place, movable } from './placement.js';
 const folded = new Set(), // guardadas para depois
   known = new Set(); // já anunciadas
 let drawn = '', // a pergunta que está montada na caixa
+  chosen = '', // o estilo da resposta que está sendo enviada
   started = false;
 
 const pending = page => (state.pinned === null && state.comparing === null && page?.question) || null;
@@ -27,6 +28,7 @@ function answerRow(question, { text, css }, place) {
 const reply = guard(async (question, answer, css = '') => {
   const id = currentId();
   for (const button of $('question').querySelectorAll('button')) button.disabled = true;
+  chosen = css; // a notícia de que ela foi respondida pode chegar antes da confirmação
   try {
     const { ouvindo } = await act(id, 'responder', { token: question.token, ...answer });
     toast(ouvindo ? 'Resposta enviada ao Claude' : 'Resposta guardada. Nenhuma sessão está esperando');
@@ -35,6 +37,7 @@ const reply = guard(async (question, answer, css = '') => {
     close();
     throw error;
   } finally {
+    chosen = '';
     await refresh();
   }
 });
@@ -81,7 +84,7 @@ export function foldQuestion() {
 
 function draw(page) {
   const question = pending(page);
-  if (drawn && drawn !== question?.token) close();
+  if (drawn && drawn !== question?.token) close(chosen);
   $('asked').hidden = !question || !folded.has(question.token);
   if (question && !drawn && !folded.has(question.token)) guard(open)(page, question);
 }
