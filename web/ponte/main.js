@@ -15,6 +15,12 @@ on('restaurar', data => {
   say({ tipo: 'restaurado' });
 });
 
+/* a cor de fundo da página, para a janela não mostrar branco enquanto ela é desenhada. Só vale cor cheia */
+const ground = () =>
+  [document.documentElement, document.body]
+    .map(node => node && getComputedStyle(node).backgroundColor)
+    .find(color => color?.startsWith('rgb('));
+
 /* pronta para aparecer: o conteúdo já foi montado, mesmo que imagens grandes ainda estejam vindo */
 const frame = () => new Promise(requestAnimationFrame);
 const settled = Promise.all([
@@ -28,4 +34,4 @@ Promise.race([
   new Promise(resolve => {
     setTimeout(resolve, 450);
   }),
-]).then(() => say({ tipo: 'pronto' }));
+]).then(() => say({ tipo: 'pronto', fundo: ground() }));

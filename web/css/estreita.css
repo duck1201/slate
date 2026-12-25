@@ -49,10 +49,10 @@
     display: none;
   }
   /* sem largura para a coluna, as miniaturas viram uma faixa embaixo */
-  #options {
+  .offer {
     flex-direction: column;
   }
-  #options aside {
+  .offer aside {
     flex-direction: row;
     align-items: center;
     gap: 8px;
@@ -61,7 +61,7 @@
     border: 0;
     border-top: 1px solid var(--line);
   }
-  #options .thumbs {
+  .offer .thumbs {
     flex: 1;
     min-width: 0;
     grid-auto-flow: column;
@@ -70,7 +70,7 @@
   .thumb .name span {
     display: none;
   }
-  #options aside :is(.main, .none) {
+  .offer aside :is(.main, .none) {
     margin: 0;
   }
   #stage.duo #old-slot {
@@ -98,8 +98,7 @@
   * {
     transition: none !important;
   }
-  #busy::before {
-    width: 100%;
-    animation: none;
+  #busy.on::before {
+    animation-duration: 2.4s;
   }
 }

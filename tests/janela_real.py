@@ -84,8 +84,10 @@ class Desk:
         )
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.wait(lambda: self.eval("1") == 1, 40)
-        time.sleep(1.5)
+        # enquanto o GNOME ainda abre, ele ignora o pedido, e as atividades ficariam por cima engolindo o mouse
+        self.wait(lambda: self.eval("Main.layoutManager._startingUp") is False, 40)
         self.eval("Main.overview.hide()")
+        self.wait(lambda: self.eval("Main.overview.visible") is False)
         desk = "org.gnome.Mutter.RemoteDesktop"
         self.session = self.call(desk, "/org/gnome/Mutter/RemoteDesktop", desk, "CreateSession")[0]
         self.input("Start")
@@ -266,6 +268,13 @@ def drive(folder):
         store.offer([source] * 3, page_id=page_id, base=store.get(page_id)["live"])
         time.sleep(1.5)
         rolls("opções", frame("document.querySelector('.option iframe')"), 420, 500)
+        # cada opção rola na primeira vez que é vista, e a de antes continua rolando na volta
+        for turn, letter in (("", "b"), ("", "c"), (", de volta", "a"), (", de volta", "b")):
+            spot = f"const r = document.querySelector('.thumb[data-key={letter}] .mini').getBoundingClientRect();"
+            desk.point(*desk.js(spot + "return [r.x + r.width / 2, r.y + r.height / 2]"))
+            desk.click()
+            time.sleep(0.9)
+            rolls(f"opção {letter}{turn}", frame("document.querySelector('.option.near iframe')"), 420, 500)
         # marcar em duas telas com Ctrl e enviar um pedido só, com uma foto de cada
         screens = publish("Telas", SCREENS)["id"]
         time.sleep(0.6)

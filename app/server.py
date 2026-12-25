@@ -186,6 +186,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.store.folder(page_id)
                 path = self.server.covers.path(page_id, int(number))
                 self._file(self._inside(path.parent, [path.name]))
+            case ["capa", page_id, token, key] if self.server.covers:
+                self.store.folder(page_id)
+                path = self.server.covers.option_path(page_id, token, key)
+                self._file(self._inside(path.parent, [path.name]))
             case ["api", "paginas", page_id, "memoria"]:
                 self._json(200, self.store.memory(page_id))
             case ["api", "lixeira"]:
@@ -199,6 +203,8 @@ class Handler(BaseHTTPRequestHandler):
         pages, covers = self.store.overview(), self.server.covers
         for place, page in enumerate(pages):
             page["capa"] = bool(covers) and place < MOST_COVERS and covers.ready(page)
+            for item in page.get("options", {}).get("items", []):
+                item["capa"] = covers.option_ready(page, item["key"]) if covers else None
         return pages
 
     @staticmethod

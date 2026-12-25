@@ -83,6 +83,8 @@ class PdfExporter:
 class CoverExporter:
     """O alto da página, bem pequeno, para a lista."""
 
+    size = (112, 76)  # o dobro do tamanho na lista, para telas densas
+
     def __init__(self, kit, view, target, finish):
         self.kit, self.view, self.target, self.finish = kit, view, target, finish
 
@@ -94,8 +96,8 @@ class CoverExporter:
         import cairo
 
         try:
-            whole, (width, height) = view.get_snapshot_finish(result), COVER
-            left, top, wide = busy_part(whole)
+            whole, (width, height) = view.get_snapshot_finish(result), self.size
+            left, top, wide = self.frame(whole)
             small = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
             brush = cairo.Context(small)
             brush.scale(width / wide, width / wide)
@@ -107,9 +109,21 @@ class CoverExporter:
         except (self.kit.GLib.Error, OSError, cairo.Error) as error:
             self.finish(str(error))
 
+    def frame(self, whole):
+        return busy_part(whole)
+
+
+class MiniExporter(CoverExporter):
+    """A primeira tela inteira, para comparar as opções."""
+
+    size = (368, 230)
+
+    def frame(self, whole):
+        return 0, 0, whole.get_width()
+
 
 EXPORTERS = {"pdf": PdfExporter, "png": PngExporter}
-COVER = (112, 76)  # o dobro do tamanho na lista, para telas densas
+LOOKS = {"capa": CoverExporter, "miniatura": MiniExporter}
 LEAST = 520  # mais perto que isso, a capa vira um borrão de uma palavra
 
 
@@ -132,9 +146,10 @@ def busy_part(image):
     return max(0, min(middle - size / 2, wide - size)), max(0, top - size * 0.06), size
 
 
-def draw_cover(store, page_id, number, target):
-    """Sem pressa: roda com prioridade baixa, para não atrapalhar quem está usando a janela."""
-    run_drawing(store, page_id, number, target, "--capa", first=("nice", "-n", "15"))
+def draw_cover(store, page_id, number, target, look="capa"):
+    """A capa não tem pressa e roda com prioridade baixa. A miniatura a pessoa está esperando na tela."""
+    first = ("nice", "-n", "15") if look == "capa" else ()
+    run_drawing(store, page_id, number, target, "--feitio", look, first=first)
 
 
 def export_file(store, page_id, number, kind, target=None):
@@ -178,7 +193,7 @@ def run_drawing(store, page_id, number, target, *extra, first=()):
         raise SlateError(f"não deu para gerar o arquivo: {reason}")
 
 
-def draw_page(store, page_id, number, target, cover=False):
+def draw_page(store, page_id, number, target, look=None):
     """Abre a página fora da tela, com o mesmo desenho da janela, e entrega para quem sabe gravar."""
     kit = toolkit.load()
     server, loop, problems = Server(store).start(), kit.GLib.MainLoop(), []
@@ -195,7 +210,7 @@ def draw_page(store, page_id, number, target, cover=False):
             problems.append(problem)
         loop.quit()
 
-    kind = CoverExporter if cover else EXPORTERS[target.suffix.lstrip(".")]
+    kind = LOOKS[look] if look else EXPORTERS[target.suffix.lstrip(".")]
     exporter = kind(kit, view, target, finish)
 
     def loaded(_, event):

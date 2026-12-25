@@ -572,6 +572,35 @@ class CoverTest(Base):
         covers.forget_old()
         self.assertEqual(list(covers.folder.iterdir()), [])
 
+    def test_options_get_a_picture_each_and_lose_it_when_one_is_chosen(self):
+        page_id = self.store.publish(self.page("<h1>Antes</h1>"))[0]["id"]
+        sources = [self.page(f"<h1>{letter}</h1>") for letter in "a"] * 2
+        self.store.offer(sources, page_id=page_id, base=1)
+        page, covers = self.store.get(page_id), Covers(self.store, draw_cover)
+        token = page["options"]["token"]
+        self.assertIs(covers.option_ready(page, "b"), False)
+        covers.make_option(page_id, token, "b")
+        head = covers.option_path(page_id, token, "b").read_bytes()[:24]
+        self.assertEqual((int.from_bytes(head[16:20]), int.from_bytes(head[20:24])), (368, 230))
+        covers.make(page_id, 1)  # a capa da página não derruba as das opções
+        self.assertIs(covers.option_ready(page, "b"), True)
+        self.store.choose(page_id, "b")
+        covers.make_option(page_id, token, "a")  # atrasada: a oferta já acabou
+        covers.make(page_id, 2)
+        self.assertEqual([path.name for path in covers.folder.iterdir()], [f"{page_id}-2.png"])
+
+    def test_picture_that_failed_is_reported_as_never_coming(self):
+        page_id = self.store.publish(self.page("<h1>Antes</h1>"))[0]["id"]
+        self.store.offer([self.page("<h1>a</h1>")] * 2, page_id=page_id, base=1)
+
+        def broken(*_):
+            raise slate.SlateError("sem desenho")
+
+        page, covers = self.store.get(page_id), Covers(self.store, broken)
+        covers.option_ready(page, "a")
+        covers.make_option(page_id, page["options"]["token"], "a")
+        self.assertIsNone(covers.option_ready(page, "a"))
+
 
 class ProjectTest(Base):
     def test_project_is_the_git_root_or_the_folder(self):

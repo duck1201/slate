@@ -21,7 +21,7 @@ publicada) fica atrás de um adaptador, e só ele sabe as manhas.
 
 `disk` grava com segurança. `shelf` guarda páginas e versões. `requests`, `notes` e `presence` cuidam do que fica
 pendurado numa página. `questions` guarda a pergunta da
-sessão. `covers` faz as capas da lista, uma por versão, num processo à parte. `publishing` cria versões. `store` é a fachada que servidor, janela e comandos enxergam.
+sessão. `covers` faz as capas da lista e as miniaturas das opções, num processo à parte. `publishing` cria versões. `store` é a fachada que servidor, janela e comandos enxergam.
 
 - **Comando novo:** uma função com `@command` em `cli.py`.
 - **Ação nova da janela:** um método em `server.Actions`.
@@ -44,7 +44,11 @@ sessão. `covers` faz as capas da lista, uma por versão, num processo à parte.
 
 ## Decisões que custaram caro
 
-- **Rolagem:** quadro que nasce com `pointer-events: none` nunca mais rola no WebKit.
+- **Rolagem:** quadro que nasce com `pointer-events: none` ou `inert` nunca mais rola no WebKit. Por isso uma opção só
+  carrega quando é vista (`options.bring`).
+- **Troca de tela:** a nova aparece por cima e a antiga só sai no fim (`frames.appear`). Apagar as duas ao mesmo tempo
+  deixa o fundo à mostra e parece piscar.
+- **Páginas vivas pesam:** na tela, só a que a pessoa vê e as opções que ela já abriu. Miniatura e capa são imagens.
 - **Coleta de lixo:** só na thread principal (`toolkit.collect_on_main_loop`). Numa thread do servidor ela pode
   destruir um objeto do WebKit e abortar o programa.
 - **60 quadros:** o WebKit limita a página; `toolkit.unlock_frame_rate` solta.

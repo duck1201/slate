@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .desktop import install
 from .errors import SlateError
-from .exporting import draw_page, export_file
+from .exporting import LOOKS, draw_page, export_file
 from .pages import project_name
 from .report import describe_requests
 from .server import Server
@@ -223,10 +223,10 @@ def window(store, args):
     return run_window(store, args.id, args.avisar)
 
 
-# uso interno: 'salvar' e as capas da lista
-@command("desenhar", PAGE, option("versao", type=int), option("destino"), option("--capa", action="store_true"))
+# uso interno: 'salvar', as capas da lista e as miniaturas das opções
+@command("desenhar", PAGE, option("versao"), option("destino"), option("--feitio", choices=LOOKS))
 def draw(store, args):
-    draw_page(store, args.id, args.versao, Path(args.destino), args.capa)
+    draw_page(store, args.id, args.versao, Path(args.destino), args.feitio)
 
 
 def build_parser():

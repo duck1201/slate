@@ -1,21 +1,19 @@
 /* Opções no lugar da página: uma por vez em tamanho real, e as miniaturas ao lado para trocar e comparar. */
-import { $, make, move } from './dom.js';
+import { $, make, move, calm } from './dom.js';
 import { act } from './api.js';
 import { toast, guard } from './notices.js';
-import { state, current, pin, render, leave, onRender } from './state.js';
-import { onMessage, setFront } from './frames.js';
+import { state, offering, current, pin, render, leave, onRender } from './state.js';
+import { onMessage, setFront, load, appear, arrive, landed, clearOther } from './frames.js';
 import { refresh } from './updates.js';
 import { askAbout, asking, cancelAsking, startAsking, drawAsk } from './asking/composer.js';
 
-const DESKTOP = 960, // mais estreita que isso, a página viraria versão de celular
-  MINI = 1280; // a miniatura mostra a página como numa janela desta largura
-const later = new Set();
+const DESKTOP = 960; // mais estreita que isso, a página viraria versão de celular
 let drawn = '',
   near = null, // a letra da opção na tela
-  refusing = false; // o pedido é sobre todas: nenhuma serve
+  refusing = false, // o pedido é sobre todas: nenhuma serve
+  unveil = null; // mostra as opções; só existe enquanto elas esperam a primeira página
+const outgoing = new Set(); // ofertas de que a pessoa já saiu, na tela até o que vem depois chegar
 
-const visible = page =>
-  Boolean(page?.options) && !later.has(page.options.token) && state.pinned === null && state.comparing === null;
 const items = () => current().options.items;
 const name = ({ key, note }) => key.toUpperCase() + (note ? ' (' + note + ')' : '');
 const each = selector => [...$('options').querySelectorAll(selector)];
@@ -49,29 +47,32 @@ function sheet(page, { key }) {
   box.dataset.key = key;
   return box;
 }
+/* a miniatura é uma imagem: várias páginas vivas ao mesmo tempo pesam, e ninguém mexe nelas ali */
 function thumb({ key, note }) {
-  const mini = make('iframe', { tabIndex: -1, title: '' });
-  mini.setAttribute('aria-hidden', 'true');
+  const mini = make('span', { className: 'mini' });
+  mini.dataset.letter = key.toUpperCase();
   const button = make(
     'button',
     { className: 'thumb', title: note, onclick: () => look(key) },
-    make('span', { className: 'mini' }, mini),
+    mini,
     make('span', { className: 'name' }, make('b', {}, key.toUpperCase()), make('span', {}, note)),
   );
   button.dataset.key = key;
   return button;
 }
-/* a que está na tela carrega primeiro; as outras e as miniaturas vêm depois, para não disputar com ela */
-function load(page) {
-  const frames = each('.option iframe'),
-    first = frames.find(frame => frame.parentElement.dataset.key === near);
-  first.onload = () => {
-    first.onload = null;
-    for (const frame of frames) if (frame !== first) frame.src = source(page, frame.parentElement.dataset.key);
-    for (const button of each('.thumb'))
-      button.querySelector('iframe').src = source(page, button.dataset.key) + '~limpa';
-  };
-  first.src = source(page, near);
+function drawThumbs({ id, options }) {
+  for (const { key, capa } of options.items) {
+    const mini = each('.thumb[data-key=' + key + '] .mini')[0];
+    if (mini.firstChild) continue;
+    mini.classList.toggle('coming', capa === false); // null: esta não vai ter imagem, e fica a letra
+    if (!capa) continue;
+    const image = make('img', { src: '/capa/' + id + '/' + options.token + '/' + key, alt: '' });
+    image.onload = () => {
+      mini.classList.remove('coming');
+      move(image, { opacity: 0 }, 200, 'ease');
+    };
+    mini.append(image);
+  }
 }
 
 /* cada página é desenhada larga e reduzida, para parecer o que é */
@@ -81,7 +82,7 @@ function scale(frame, box, width) {
   Object.assign(frame.style, {
     width: width + 'px',
     height: box.clientHeight / ratio + 'px',
-    transform: 'scale(' + ratio + ')',
+    transform: ratio === 1 ? '' : 'scale(' + ratio + ')',
   });
 }
 let resting;
@@ -90,7 +91,6 @@ function fit() {
   each('.near').forEach(size);
   clearTimeout(resting); // as escondidas esperam o movimento acabar
   resting = setTimeout(() => each('.option:not(.near)').forEach(size), 400);
-  for (const box of each('.mini')) scale(box.firstChild, box, MINI);
 }
 
 function mark() {
@@ -101,18 +101,38 @@ function mark() {
   for (const button of each('.thumb')) button.setAttribute('aria-pressed', String(button.dataset.key === near));
   setFront(each('.near iframe')[0]);
 }
-/* a nova aparece por cima da antiga, que só sai depois: nada pisca, e nada muda de tamanho */
+/* cada opção só carrega quando é vista, e fica pronta para a volta. Carregar escondida custaria caro e a deixaria sem
+   rolar: o WebKit decide onde a roda do mouse vale quando a página nasce */
+function bring(key) {
+  const box = each('.option[data-key=' + key + ']')[0],
+    frame = box.firstChild;
+  const enter = () => {
+    if (key !== near || !box.isConnected) return;
+    const others = each('.front').filter(other => other !== box);
+    box.classList.add('front');
+    if (unveil) {
+      for (const other of others) other.classList.remove('front');
+      return unveil();
+    }
+    appear(box, () =>
+      others.filter(other => other.dataset.key !== near).forEach(other => other.classList.remove('front')),
+    );
+  };
+  if (box.classList.contains('loaded')) return enter();
+  if (frame.src) return; // já vem vindo, e entra sozinha
+  load(frame, source(current(), key), () => {
+    box.classList.add('loaded');
+    enter();
+    if (key === near) arrive();
+  });
+}
+/* a de antes fica inteira por baixo até a nova terminar de aparecer: nada pisca, e nada muda de tamanho */
 function look(key) {
   if (key === near) return;
   if (asking.picking || asking.target) cancelAsking();
-  for (const box of each('.option')) box.classList.toggle('leaving', box.dataset.key === near);
   near = key;
   mark();
-  const box = each('.near')[0],
-    motion = move(box, { opacity: 0 }, 140),
-    done = () => each('.leaving').forEach(old => old.classList.remove('leaving'));
-  if (motion) motion.onfinish = done;
-  else done();
+  bring(key);
 }
 /* devolve se havia o que fazer, para a tecla não ser engolida à toa */
 export function stepOption(by) {
@@ -129,9 +149,11 @@ onMessage('tecla', (data, frame) => {
 function open(page) {
   if (drawn === page.options.token) return;
   leave();
+  close();
   drawn = page.options.token;
   near = page.options.items[0].key;
-  $('options').replaceChildren(
+  const offer = $('options');
+  offer.replaceChildren(
     make('div', { className: 'sheets' }, ...page.options.items.map(item => sheet(page, item))),
     make(
       'aside',
@@ -141,19 +163,51 @@ function open(page) {
       make('button', { className: 'act none', onclick: refuse }, 'Nenhuma serve'),
     ),
   );
-  $('options').hidden = false;
+  offer.hidden = false;
+  offer.classList.add('coming');
   mark();
+  each('.near')[0].classList.add('front');
   fit();
-  load(page);
-  move($('options'), { opacity: 0 }, 180);
+  unveil = () => {
+    unveil = null;
+    offer.classList.remove('coming');
+    appear(offer, () => {
+      if (drawn !== page.options.token) return;
+      forget();
+      clearOther(page.id);
+    });
+  };
+  bring(near);
 }
 function close() {
   if (!drawn) return;
   drawn = '';
   near = null;
   setFront(null);
-  $('options').hidden = true;
-  $('options').replaceChildren();
+  const old = $('options'),
+    next = old.cloneNode(false);
+  next.hidden = true;
+  next.classList.remove('coming');
+  old.removeAttribute('id');
+  old.inert = true;
+  old.after(next);
+  if (unveil)
+    old.remove(); // nem chegou a aparecer
+  else outgoing.add(old);
+  unveil = null;
+}
+function forget() {
+  for (const old of outgoing) old.remove();
+  outgoing.clear();
+}
+/* a página chegou por baixo: o que ficou por cima dissolve */
+async function dissolve() {
+  if (!outgoing.size) return;
+  await landed();
+  if (drawn) return; // já há outras opções a caminho, e elas mesmas entram por cima
+  if (calm.matches) return forget();
+  for (const old of outgoing)
+    old.animate({ opacity: [1, 0] }, { duration: 200, easing: 'ease', fill: 'forwards' }).onfinish = forget;
 }
 function refuse() {
   refusing = true;
@@ -163,16 +217,21 @@ function refuse() {
 
 onRender(page => {
   const offer = page?.options,
-    showing = visible(page);
+    showing = offering(page);
   $('choices').hidden = !offer;
   $('choices').textContent = showing ? 'Ver a página' : offer ? offer.items.length + ' opções' : '';
   $('choices').setAttribute('aria-pressed', String(showing));
-  if (showing) open(page);
-  else close();
+  if (showing) {
+    open(page);
+    drawThumbs(page);
+  } else {
+    close();
+    dissolve();
+  }
   drawAsk();
 });
 askAbout(() => {
-  if (!visible(current())) return null;
+  if (!offering(current())) return null;
   const all = items().map(name).join(', '),
     one = items().find(item => item.key === near);
   return refusing || !one
@@ -186,10 +245,10 @@ askAbout(() => {
       };
 });
 
-new ResizeObserver(fit).observe($('options'));
+new ResizeObserver(fit).observe($('stage'));
 $('choices').onclick = () => {
   const { token } = current().options;
-  if (!later.delete(token)) later.add(token);
+  if (!state.later.delete(token)) state.later.add(token);
   if (state.pinned !== null || state.comparing !== null) pin(current().live);
   else render();
 };

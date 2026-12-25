@@ -3,12 +3,17 @@ export const state = {
   pages: null, // null até a primeira leitura
   pinned: null, // versão antiga na tela, ou null para a atual
   comparing: null, // versão antiga ao lado da atual, ou null
+  later: new Set(), // ofertas de opções que a pessoa deixou para depois
 };
 export const seen = new Map(); // id: última versão que a pessoa viu
 
 export const currentId = () => decodeURIComponent(location.hash.slice(1));
 export const find = id => state.pages?.find(page => page.id === id);
 export const current = () => find(currentId());
+
+/* as opções estão no lugar da página? */
+export const offering = page =>
+  Boolean(page?.options) && !state.later.has(page.options.token) && state.pinned === null && state.comparing === null;
 
 const views = [],
   leavers = [];

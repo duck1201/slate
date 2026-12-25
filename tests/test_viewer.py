@@ -19,6 +19,9 @@ gi.require_version("WebKit2", "4.1")
 from gi.repository import GLib, Gtk, WebKit2
 
 import slate
+from app.covers import Covers
+from app.exporting import draw_cover
+from app.server import Handler
 
 gc.disable()  # como na janela: objeto do WebKit só pode ser coletado na thread principal
 
@@ -437,14 +440,99 @@ class ViewerTest(unittest.TestCase):
         self.assertEqual(self.js(sizes), before)
 
     def test_miniatures_show_every_option_whole(self):
-        self.offer_four()
-        self.until("[...document.querySelectorAll('.mini iframe')].every(f => f.src.endsWith('/~limpa'))")
+        self.server.covers = covers = Covers(self.store, draw_cover)
+        page = self.offer_four()
+        self.assertEqual(self.js("document.querySelectorAll('.mini.coming').length"), 4)
+        token = self.store.get(page)["options"]["token"]
+        for letter in "abcd":
+            covers.make_option(page, token, letter)
+        self.until("[...document.querySelectorAll('.mini img')].filter(i => i.naturalWidth).length === 4")
         self.assertEqual(
             self.js(
                 "[...document.querySelectorAll('.mini')].map(m => Math.round(m.firstChild.getBoundingClientRect().width - m.clientWidth))"
             ),
             [0, 0, 0, 0],
         )
+        self.assertEqual(self.js("document.querySelectorAll('.mini.coming').length"), 0)
+
+    def test_only_the_options_already_seen_are_loaded(self):
+        """Quatro páginas vivas mais quatro miniaturas vivas deixavam a janela pesada."""
+        self.offer_four()
+        loaded = "[...document.querySelectorAll('#stage iframe[src]')].map(f => f.src.split('/').at(-2)).join('')"
+        self.until("document.querySelector('.option.loaded')")
+        self.pause(600)
+        self.assertEqual(self.js(loaded), "a")
+        self.click(".thumb:nth-child(3)")
+        self.until("document.querySelector('.option.loaded.near')?.dataset.key === 'c'")
+        self.assertEqual(self.js(loaded), "ac")
+
+    WATCH = """window.furos = 0; window.quadros = 0; (function olha() { quadros++;
+      const cheio = [...document.querySelectorAll('#slot iframe:not(.loading), #stage .offer:not([hidden])')]
+        .some(n => getComputedStyle(n).opacity === '1');
+      if (!cheio) furos++; requestAnimationFrame(olha); })(); 1"""
+
+    def test_background_never_shows_through_while_the_screen_changes(self):
+        """Em todo quadro da troca há alguma coisa inteira na tela: de página, para as opções, e de volta."""
+        other, page = self.publish("Outra", "<p>outra"), self.offer()
+        self.open(other)
+        self.showing(other, 1)
+        third = self.publish("Terceira", "<p>terceira")
+        self.until("pages.length === 3")
+        self.pause(400)  # a primeira página surge do vazio: só interessa o que vem depois
+        self.js(self.WATCH)
+        self.js(f"location.hash = '{third}'; 1")
+        self.showing(third, 1)
+        self.js(f"location.hash = '{page}'; 1")
+        self.until("document.querySelector('#options .front') && !shown('slot')")
+        self.click("#choices")
+        self.showing(page, 1)
+        self.click("#choices")
+        self.until("document.querySelector('#options .front') && !document.querySelector('#options.coming')")
+        self.pause(500)
+        self.js(f"location.hash = '{other}'; 1")
+        self.showing(other, 1)
+        gaps, frames = self.js("[window.furos, window.quadros]")
+        self.assertGreater(frames, 20)
+        self.assertEqual(gaps, 0)
+
+    def test_slow_page_shows_that_it_is_loading(self):
+        first, second = self.publish("Primeira"), self.publish("Lenta")
+        original = Handler._page
+
+        def slow(handler, folder, address, names):
+            if second in address and not names:
+                time.sleep(1)
+            original(handler, folder, address, names)
+
+        self.addCleanup(setattr, Handler, "_page", original)
+        Handler._page = slow
+        self.open(first)
+        self.showing(first, 1)
+        busy = "getComputedStyle(document.getElementById('busy')).visibility === 'visible'"
+        self.assertFalse(self.js(busy))
+        self.js(f"location.hash = '{second}'; 1")
+        self.until(busy, 0.9)
+        self.assertTrue(self.js(f"shown('slot').src.includes('{first}')"))  # a de antes continua na tela
+        self.showing(second, 1)
+        self.until("!(" + busy + ")", 1)
+
+    def test_page_brings_its_own_background_so_nothing_flashes_white(self):
+        page = self.publish("Escura", "<style>body{background:#123456}</style><p>x")
+        self.open(page)
+        self.showing(page, 1)
+        self.assertEqual(self.js("shown('slot').style.backgroundColor"), "rgb(18, 52, 86)")
+
+    def test_list_covers_are_not_downloaded_again_when_the_list_changes(self):
+        pages = [self.publish("Uma"), self.publish("Duas")]
+        self.server.covers = covers = Covers(self.store, draw_cover)
+        for page in pages:
+            covers.make(page, 1)
+        self.open(pages[0])
+        self.until("document.querySelectorAll('#list .cover img').length === 2")
+        self.js("window.capas = [...document.querySelectorAll('#list .cover img')]; 1")
+        self.js(f"location.hash = '{pages[1]}'; 1")
+        self.showing(pages[1], 1)
+        self.assertTrue(self.js("[...document.querySelectorAll('#list .cover img')].every(i => capas.includes(i))"))
 
     def test_arrows_still_work_after_clicking_inside_the_option(self):
         self.offer_four()

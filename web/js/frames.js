@@ -1,7 +1,7 @@
 /* As páginas na tela. Cada uma roda isolada num quadro, e só dá para falar com ela por mensagem:
    este módulo é o único que sabe disso. Quem precisa ouvir registra com onMessage(tipo, função). */
-import { $, make, move, calm } from './dom.js';
-import { state, onRender } from './state.js';
+import { $, make, move } from './dom.js';
+import { state, offering, onRender } from './state.js';
 
 const FIELDS_AND_SCROLL = 'tudo';
 const wanted = { slot: '', 'old-slot': '' },
@@ -21,7 +21,7 @@ export const setFront = frame => {
 export const mainFrame = () => (front?.isConnected ? front : shown('slot'));
 export const tellPage = data => tellFrame(mainFrame(), data);
 export const onMessage = (type, handler) => handlers.set(type, handler);
-/* uma página nova assumiu a tela principal: quem tinha algo desenhado nela refaz */
+/* uma página nova assumiu a tela principal, ou a opção vista acabou de carregar: quem tinha algo desenhado nela refaz */
 export const onArrival = handler => arrivals.push(handler);
 
 export function askFrame(frame, data, reply) {
@@ -46,8 +46,7 @@ addEventListener('message', event => {
   if (!frame) return;
   if (data.tipo === 'pronto') {
     const reveal = reveals.get(frame);
-    if (reveal) reveal();
-    else if (frame === mainFrame()) arrivals.forEach(handler => handler()); // uma opção que acabou de carregar
+    if (reveal) reveal(typeof data.fundo === 'string' ? data.fundo : '');
     return;
   }
   const waiting = answers.get(frame);
@@ -80,23 +79,66 @@ onMessage('rolou', (data, frame) => {
     });
 });
 
-const parse = url => {
-  const [, , id, number] = url.split('/');
-  return { id, number: Number(number) };
-};
-/* página nova sobe; versão vem do lado em que ela fica na linha do tempo; atualização só dissolve */
-function entrance(before, after, live) {
-  if (live || (before.id === after.id && before.number === after.number)) return { opacity: 0 };
-  if (before.id !== after.id) return { opacity: 0, transform: 'translateY(14px)' };
-  return { opacity: 0, transform: 'translateX(' + (after.number > before.number ? 22 : -22) + 'px)' };
+const SLOW = 200, // antes disso a espera nem se nota
+  PATIENCE = 4000, // página que nunca avisa que está pronta aparece assim mesmo
+  FADE = 200;
+const late = new Set();
+const drawBusy = () =>
+  $('busy').classList.toggle(
+    'on',
+    [...late].some(frame => frame.isConnected),
+  );
+
+/* carrega a página num quadro e chama ready uma vez, quando ela já está montada */
+export function load(frame, url, ready) {
+  let done = false;
+  const slow = setTimeout(() => {
+    late.add(frame);
+    drawBusy();
+  }, SLOW);
+  const reveal = ground => {
+    if (done) return;
+    done = true;
+    clearTimeout(slow);
+    late.delete(frame);
+    drawBusy();
+    if (ground) frame.style.backgroundColor = ground; // a cor da própria página: sem clarão branco antes do desenho
+    if (frame.isConnected) ready();
+  };
+  reveals.set(frame, reveal); // a ponte avisa antes do load, que espera imagens
+  frame.onload = () => setTimeout(reveal, 500); // reserva: quem manda é o "pronto", que vem com a ponte já ouvindo
+  setTimeout(reveal, PATIENCE);
+  frame.src = url;
+}
+export const arrive = () => arrivals.forEach(handler => handler());
+/* aparece por cima do que está lá, que só sai depois: o fundo nunca fica à mostra no meio da troca */
+export function appear(node, done) {
+  const motion = move(node, { opacity: 0 }, FADE, 'ease');
+  if (!motion) return done();
+  motion.onfinish = done;
+  setTimeout(done, FADE * 2);
 }
 
-/* a nova só aparece depois de montada, sem piscar. keep: 'rolagem' ou 'tudo' (rolagem e campos) */
-async function show(slot, url, { force, keep } = {}) {
+/* cumprida quando a página pedida por último já está na tela */
+let landing = Promise.resolve(),
+  land = () => {};
+export const landed = () => landing;
+function takeOff() {
+  const earlier = land;
+  landing = new Promise(resolve => {
+    land = () => {
+      resolve();
+      earlier();
+      land = () => {};
+    };
+  });
+}
+
+/* a nova só aparece depois de montada. keep: 'rolagem' ou 'tudo' (rolagem e campos). still: algo por cima já faz a passagem */
+async function show(slot, url, { force, keep, still } = {}) {
   if (url === wanted[slot] && !force) return;
-  const before = parse(wanted[slot]),
-    after = parse(url);
   wanted[slot] = url;
+  if (slot === 'slot') takeOff();
   const turn = ++turns[slot],
     kept = keep && (await askFrame(shown(slot), { tipo: 'estado?' }, 'estado'));
   if (turn !== turns[slot]) return;
@@ -104,15 +146,7 @@ async function show(slot, url, { force, keep } = {}) {
     .querySelectorAll('.loading')
     .forEach(frame => frame.remove());
   const frame = make('iframe', { className: 'loading', title: 'Conteúdo da página' });
-  let revealed = false;
-  const slow = setTimeout(() => {
-    if (turn === turns[slot]) $('busy').hidden = false;
-  }, 300);
-  const reveal = async () => {
-    if (revealed) return;
-    revealed = true;
-    clearTimeout(slow);
-    if (turn === turns[slot]) $('busy').hidden = true;
+  const ready = async () => {
     if (kept)
       await askFrame(
         frame,
@@ -120,42 +154,44 @@ async function show(slot, url, { force, keep } = {}) {
         'restaurado',
       );
     if (!frame.isConnected) return;
-    frame.className = '';
-    const others = [...$(slot).querySelectorAll('iframe')].filter(other => other !== frame);
-    for (const other of others) {
-      other.className = 'leaving'; // some depressa, para as duas não ficarem sobrepostas
-      if (!calm.matches && keep !== FIELDS_AND_SCROLL)
-        other.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 90, easing: 'ease-out', fill: 'forwards' });
-    }
-    const motion = move(frame, entrance(before, after, keep === FIELDS_AND_SCROLL), 220),
+    const others = [...$(slot).querySelectorAll('iframe')].filter(other => other !== frame),
       drop = () => others.forEach(other => other.remove());
-    if (motion) {
-      motion.onfinish = motion.oncancel = drop;
-      setTimeout(drop, 400);
-    } else drop();
+    for (const other of others) other.className = 'leaving';
+    frame.className = '';
+    if (still) drop();
+    else appear(frame, drop);
     tellFrame(frame, { tipo: 'sincronizar', ligado: state.comparing !== null });
-    if (slot === 'slot') arrivals.forEach(handler => handler());
+    if (slot === 'slot') {
+      land();
+      arrive();
+    }
   };
   frame.allow = 'fullscreen';
-  frame.dataset.page = after.id;
-  reveals.set(frame, reveal); // a ponte avisa antes do load, que espera imagens
-  frame.onload = () => setTimeout(reveal, 500); // reserva: quem manda é o "pronto", que vem com a ponte já ouvindo
-  setTimeout(reveal, 1500);
-  frame.src = url;
+  frame.dataset.page = pageOf(url);
+  load(frame, url, ready);
   $(slot).append(frame);
 }
+const pageOf = url => url.split('/')[2];
 function clear(slot) {
   wanted[slot] = '';
   turns[slot]++;
   $(slot)
     .querySelectorAll('iframe')
     .forEach(frame => frame.remove());
+  if (slot === 'slot') land();
+}
+/* com as opções já por cima, uma página que não é a delas não tem por que continuar viva embaixo */
+export function clearOther(id) {
+  if (wanted.slot && pageOf(wanted.slot) !== id) clear('slot');
 }
 export function reload(keep = 'rolagem') {
   for (const slot of Object.keys(wanted)) if (wanted[slot]) show(slot, wanted[slot], { force: true, keep });
 }
 
+let covered = false; // as opções estão no lugar da página
 onRender((page, keep) => {
+  const lifted = covered;
+  covered = offering(page);
   if (!page) {
     clear('slot');
     clear('old-slot');
@@ -170,7 +206,7 @@ onRender((page, keep) => {
   $('old-slot').hidden = $('slot').firstElementChild.hidden = !duo;
   $('old-slot').firstElementChild.textContent = 'v' + state.comparing;
   $('slot').firstElementChild.textContent = 'v' + page.live + ' atual';
-  show('slot', '/a/' + page.id + '/' + (state.pinned ?? page.live) + '/', { keep });
+  if (!covered) show('slot', '/a/' + page.id + '/' + (state.pinned ?? page.live) + '/', { keep, still: lifted });
   if (duo) show('old-slot', '/a/' + page.id + '/' + state.comparing + '/');
   else clear('old-slot');
   for (const slot of Object.keys(wanted)) tellFrame(shown(slot), { tipo: 'sincronizar', ligado: duo });

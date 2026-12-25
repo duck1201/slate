@@ -17,12 +17,22 @@ let drawn = '',
   whole = false,
   peeking = false;
 
+/* a lista se refaz a cada mudança; a imagem é sempre a mesma, senão piscaria */
+const pictures = new Map();
+function picture(page) {
+  const src = '/capa/' + page.id + '/' + page.live;
+  let image = pictures.get(page.id);
+  if (image?.getAttribute('src') !== src) {
+    image = make('img', { src, alt: '' });
+    image.onload = () => move(image, { opacity: 0 }, 200, 'ease');
+    pictures.set(page.id, image);
+  }
+  return image;
+}
 /* a cara da página e, no canto, se há sessão esperando por ela */
 function cover(page) {
   const box = make('div', { className: 'cover', title: page.ouvindo ? 'Sessão esperando' : '' });
-  if (page.capa)
-    box.append(make('img', { src: '/capa/' + page.id + '/' + page.live, alt: '', loading: 'lazy', decoding: 'async' }));
-  else box.append(icon('page'));
+  box.append(page.capa ? picture(page) : icon('page'));
   if (page.ouvindo) box.append(make('i', { className: 'live' }));
   return box;
 }
