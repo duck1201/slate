@@ -1,5 +1,4 @@
-/* O que a janela GTK e os testes podem chamar ou ler por fora. O resto é interno dos módulos. */
-import { host } from './host.js';
+/* O que a janela e os testes podem chamar ou ler por fora. O resto é interno dos módulos. */
 import { state, currentId, current, pin, compare } from './state.js';
 import { closeMenu } from './menus.js';
 import { shown, askFrame } from './frames.js';
@@ -15,7 +14,6 @@ Object.assign(globalThis, {
   setOnly,
   closeMenu,
   visit: guard(visit),
-  photo: name => host.photographed(name),
   shown,
   askFrame,
   currentId,

@@ -1,0 +1,565 @@
+//! O que só o GTK e o WebKitGTK sabem, com as manhas dos dois.
+
+use super::{Message, Messenger};
+use crate::desktop::open_with_system;
+use crate::disk::token;
+use crate::error::{Error, Result};
+use crate::export::Look;
+use crate::pages::escape_html;
+use crate::server::{CLEAN, Extras, Server};
+use crate::store::Store;
+use crate::tr;
+use cairo::{Context, Filter, Format, ImageSurface, Surface};
+use gtk::gio::{
+    BusType, Cancellable, DBusCallFlags, DBusConnection, DBusSignalFlags, bus_get_sync,
+};
+use gtk::glib::{self, Propagation, Variant};
+use gtk::prelude::*;
+use gtk::{gdk, gio};
+use javascriptcore::ValueExt;
+use std::cell::{Cell, RefCell};
+use std::path::Path;
+use std::rc::Rc;
+use std::time::Duration;
+use tao::platform::unix::WindowExtUnix;
+use tao::window::Window;
+use webkit2gtk::{
+    HardwareAccelerationPolicy, InputMethodContextExt, LoadEvent, NavigationPolicyDecision,
+    NavigationPolicyDecisionExt, PolicyDecisionExt, PolicyDecisionType, PrintOperation,
+    PrintOperationExt, SettingsExt, SnapshotOptions, SnapshotRegion, URIRequestExt, WebContext,
+    WebViewExt,
+};
+use wry::{WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
+
+/// A barra visível é a do HTML; o GTK mantém sombra e bordas de redimensionar.
+pub const SYSTEM_BAR: bool = false;
+pub const PHOTOGRAPHS: bool = true;
+pub const TELLS_FULL: bool = true;
+
+const CSS: &str = "
+window, window > .titlebar { background: #0d0d0d; }
+decoration, window > .titlebar { border-radius: 0; }
+window > .titlebar { min-height: 0; padding: 0; margin: 0; border: 0; box-shadow: none; }
+";
+
+/// (com Ctrl?, tecla): atalho da interface. Passa por aqui para valer mesmo com o foco dentro da página.
+const SHORTCUTS: [(bool, &str, &str); 8] = [
+    (true, "k", "buscar"),
+    (true, "b", "lista"),
+    (true, "r", "recarregar"),
+    (true, "e", "pedir"),
+    (false, "F5", "recarregar"),
+    (true, "Page_Down", "proxima"),
+    (true, "Page_Up", "anterior"),
+    (false, "F1", "ajuda"),
+];
+
+thread_local!(static FULL: Cell<bool> = const { Cell::new(false) });
+
+pub fn escape_leaves_full(full: bool) {
+    FULL.set(full);
+}
+
+pub fn prepare() {
+    glib::set_prgname(Some("slate")); // é por este nome que o GNOME liga a janela ao ícone
+    glib::set_application_name("Slate");
+}
+
+/// Os botões da barra que a pessoa escolheu no sistema.
+pub fn controls() -> Vec<&'static str> {
+    let layout = gtk::Settings::default()
+        .and_then(|settings| settings.gtk_decoration_layout())
+        .unwrap_or_default();
+    let layout = if layout.is_empty() {
+        "close".into()
+    } else {
+        layout
+    };
+    let shown = |name: &&str| layout.split([':', ',']).any(|part| part == *name);
+    ["minimize", "maximize", "close"]
+        .into_iter()
+        .filter(shown)
+        .collect()
+}
+
+pub fn attach(
+    builder: WebViewBuilder,
+    window: &Window,
+    messenger: &Messenger,
+    home: &str,
+) -> wry::Result<WebView> {
+    let gtk_window = window.gtk_window();
+    gtk_window.set_decorated(true); // com a barra vazia que o tao já pôs
+    if let (Some(settings), Some(screen)) = (gtk::Settings::default(), gdk::Screen::default()) {
+        settings.set_gtk_application_prefer_dark_theme(true);
+        let style = gtk::CssProvider::new();
+        let _ = style.load_from_data(CSS.as_bytes());
+        gtk::StyleContext::add_provider_for_screen(
+            &screen,
+            &style,
+            gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
+        );
+    }
+    let view = builder.build_gtk(window.default_vbox().expect("caixa da janela"))?;
+    let native = view.webview();
+    if let Some(input) = native.input_method_context() {
+        input.set_enable_preedit(true); // o wry desliga, e a pessoa deixaria de ver o acento enquanto digita
+    }
+    unlock_frame_rate(&native);
+    guard_links(&native, home.to_owned());
+    listen_keys(gtk_window, messenger.clone());
+    let (title, tell) = (gtk_window.clone(), messenger.clone());
+    native.connect_title_notify(move |view| {
+        title.set_title(
+            view.title()
+                .filter(|text| !text.is_empty())
+                .as_deref()
+                .unwrap_or("Slate"),
+        );
+    });
+    gtk_window.connect_window_state_event(move |_, event| {
+        let full = event
+            .new_window_state()
+            .contains(gdk::WindowState::FULLSCREEN);
+        let _ = tell.send_event(Message::Full(full));
+        Propagation::Proceed
+    });
+    Ok(view)
+}
+
+/// O WebKit segura a página perto de 60 quadros; assim ela acompanha o monitor.
+fn unlock_frame_rate(view: &webkit2gtk::WebView) {
+    use gtk::glib::translate::ToGlibPtr;
+    use std::ffi::{CStr, c_char, c_int, c_void};
+    // a biblioteca em Rust ainda não traz estas funções, que existem desde o WebKitGTK 2.42
+    unsafe extern "C" {
+        fn webkit_settings_get_all_features() -> *mut c_void;
+        fn webkit_feature_list_get_length(list: *mut c_void) -> usize;
+        fn webkit_feature_list_get(list: *mut c_void, place: usize) -> *mut c_void;
+        fn webkit_feature_list_unref(list: *mut c_void);
+        fn webkit_feature_get_identifier(feature: *mut c_void) -> *const c_char;
+        fn webkit_settings_set_feature_enabled(
+            settings: *mut c_void,
+            feature: *mut c_void,
+            enabled: c_int,
+        );
+    }
+    let Some(settings) = WebViewExt::settings(view) else {
+        return;
+    };
+    let settings: *mut webkit2gtk::ffi::WebKitSettings = settings.to_glib_none().0;
+    // SAFETY: a lista vale até o unref, e os itens dela só são usados antes disso.
+    unsafe {
+        let list = webkit_settings_get_all_features();
+        for place in 0..webkit_feature_list_get_length(list) {
+            let feature = webkit_feature_list_get(list, place);
+            if CStr::from_ptr(webkit_feature_get_identifier(feature))
+                == c"PreferPageRenderingUpdatesNear60FPS"
+            {
+                webkit_settings_set_feature_enabled(settings.cast(), feature, 0);
+            }
+        }
+        webkit_feature_list_unref(list);
+    }
+}
+
+/// Link para fora é o único caso que vai ao navegador, e só com clique da pessoa.
+fn guard_links(view: &webkit2gtk::WebView, home: String) {
+    view.connect_decide_policy(move |_, decision, kind| {
+        let navigation = kind == PolicyDecisionType::NavigationAction;
+        if !navigation && kind != PolicyDecisionType::NewWindowAction {
+            return false;
+        }
+        let action = decision
+            .downcast_ref::<NavigationPolicyDecision>()
+            .and_then(|found| found.navigation_action());
+        let Some(action) = action else { return false };
+        let url = action
+            .request()
+            .and_then(|request| request.uri())
+            .unwrap_or_default();
+        let starts = |list: &[&str]| list.iter().any(|start| url.starts_with(start));
+        let local = starts(&[&home, "about:", "blob:", "data:"]);
+        if local && navigation {
+            return false;
+        }
+        if !local && action.is_user_gesture() && starts(&["http:", "https:", "mailto:"]) {
+            open_with_system(&url);
+        }
+        decision.ignore();
+        true
+    });
+}
+
+fn listen_keys(window: &gtk::ApplicationWindow, messenger: Messenger) {
+    window.connect_key_press_event(move |_, event| {
+        let held = event.state() & gtk::accelerator_get_default_mod_mask();
+        let ctrl = held == gdk::ModifierType::CONTROL_MASK;
+        if !ctrl && !held.is_empty() {
+            return Propagation::Proceed;
+        }
+        let name = event.keyval().to_lower().name().unwrap_or_default();
+        let known = SHORTCUTS
+            .iter()
+            .find(|(with, key, _)| *with == ctrl && *key == name);
+        let message = match (known, ctrl, name.as_str()) {
+            (Some((_, _, shortcut)), ..) => Message::Shortcut(shortcut),
+            (None, false, "F11") => Message::ToggleFull,
+            (None, false, "Escape") if FULL.get() => Message::ToggleFull,
+            (None, true, "w") => Message::Close,
+            _ => return Propagation::Proceed,
+        };
+        let _ = messenger.send_event(message);
+        Propagation::Stop
+    });
+}
+
+/// O tamanho que se pede ao abrir. O do tao conta a sombra, e a janela cresceria a cada vez.
+pub fn size(window: &Window) -> (u32, u32) {
+    let (wide, tall) = window.gtk_window().size();
+    (wide.unsigned_abs(), tall.unsigned_abs())
+}
+
+pub fn present(window: &Window) {
+    window
+        .gtk_window()
+        .present_with_time((glib::monotonic_time() / 1000) as u32);
+}
+
+// foto do que a pessoa está vendo, para ir junto com o pedido
+
+const MAX_WIDTH: f64 = 1100.0; // maior que isso só encarece a leitura da foto, sem mostrar mais
+
+/// Recorta e reduz: canto, largura do recorte e tamanho final.
+fn shrink(
+    whole: &Surface,
+    left: f64,
+    top: f64,
+    scale: f64,
+    size: (i32, i32),
+) -> std::result::Result<ImageSurface, cairo::Error> {
+    let small = ImageSurface::create(Format::Rgb24, size.0.max(1), size.1.max(1))?;
+    let brush = Context::new(&small)?;
+    brush.scale(scale, scale);
+    brush.set_source_surface(whole, -left, -top)?;
+    brush.source().set_filter(Filter::Best);
+    brush.paint()?;
+    drop(brush);
+    Ok(small)
+}
+
+fn save(image: &ImageSurface, target: &Path) -> Result<()> {
+    let mut file = std::fs::File::create(target)?;
+    image
+        .write_to_png(&mut file)
+        .map_err(|error| Error::new(error.to_string()))
+}
+
+/// Grava só a área pedida e devolve o nome da foto, ou vazio se não deu.
+pub fn photograph(
+    view: &WebView,
+    area: [f64; 4],
+    folder: &Path,
+    done: impl FnOnce(String) + 'static,
+) {
+    let (native, folder) = (view.webview(), folder.to_owned());
+    let wide = native.allocated_width().max(1);
+    native.snapshot(
+        SnapshotRegion::Visible,
+        SnapshotOptions::NONE,
+        Cancellable::NONE,
+        move |shot| {
+            let name = token(8);
+            let taken = shot
+                .map_err(|error| Error::new(error.to_string()))
+                .and_then(|shot| {
+                    let broken = |error: cairo::Error| Error::new(error.to_string());
+                    let whole = ImageSurface::try_from(shot).map_err(|_| Error::new("snapshot"))?;
+                    let density = f64::from(whole.width()) / f64::from(wide);
+                    let [left, top, width, height] = area.map(|value| value * density);
+                    let scale = (MAX_WIDTH / width.max(1.0)).min(1.0);
+                    let size = (
+                        (width * scale).round() as i32,
+                        (height * scale).round() as i32,
+                    );
+                    save(
+                        &shrink(&whole, left, top, scale, size).map_err(broken)?,
+                        &folder.join(format!("{name}.png")),
+                    )
+                });
+            done(match taken {
+                Ok(()) => name,
+                Err(error) => {
+                    eprintln!("foto: {error}");
+                    String::new()
+                }
+            });
+        },
+    );
+}
+
+// avisos do sistema (org.freedesktop.Notifications)
+
+const SERVICE: &str = "org.freedesktop.Notifications";
+const PATH: &str = "/org/freedesktop/Notifications";
+
+/// Um aviso por vez: o novo toma o lugar do anterior.
+pub struct Notifier {
+    messenger: Messenger,
+    bus: Option<DBusConnection>,
+    /// O número do aviso na tela e a página dele.
+    shown: Rc<RefCell<(u32, String)>>,
+}
+
+impl Notifier {
+    pub fn new(messenger: Messenger) -> Self {
+        Self {
+            messenger,
+            bus: None,
+            shown: Rc::default(),
+        }
+    }
+
+    pub fn show(&mut self, id: &str, title: &str, text: &str) {
+        if let Err(error) = self.try_show(id, title, text) {
+            eprintln!("aviso: {error}"); // sem serviço de avisos, a janela segue normal
+        }
+    }
+
+    fn try_show(
+        &mut self,
+        id: &str,
+        title: &str,
+        text: &str,
+    ) -> std::result::Result<(), glib::Error> {
+        let bus = match &self.bus {
+            Some(bus) => bus.clone(),
+            None => self.bus.insert(self.connect()?).clone(),
+        };
+        let hints = glib::VariantDict::new(None);
+        hints.insert("desktop-entry", "slate");
+        let before = self.shown.borrow().0;
+        let values = Variant::tuple_from_iter([
+            "Slate".to_variant(),
+            before.to_variant(),
+            "slate".to_variant(),
+            title.to_variant(),
+            escape_html(text).to_variant(),
+            ["default".to_owned(), tr!("open")].to_vec().to_variant(),
+            hints.end(),
+            (-1i32).to_variant(),
+        ]);
+        let reply = bus.call_sync(
+            Some(SERVICE),
+            PATH,
+            SERVICE,
+            "Notify",
+            Some(&values),
+            None,
+            DBusCallFlags::NONE,
+            1000,
+            Cancellable::NONE,
+        )?;
+        let number = reply.child_value(0).get::<u32>().unwrap_or(0);
+        *self.shown.borrow_mut() = (number, id.to_owned());
+        Ok(())
+    }
+
+    fn connect(&self) -> std::result::Result<DBusConnection, glib::Error> {
+        let bus = bus_get_sync(BusType::Session, Cancellable::NONE)?;
+        let (shown, messenger) = (self.shown.clone(), self.messenger.clone());
+        #[allow(deprecated)]
+        bus.signal_subscribe(
+            Some(SERVICE),
+            Some(SERVICE),
+            Some("ActionInvoked"),
+            Some(PATH),
+            None,
+            DBusSignalFlags::NONE,
+            move |_, _, _, _, _, values| {
+                let (number, id) = shown.borrow().clone();
+                if values.child_value(0).get::<u32>() == Some(number) {
+                    let _ = messenger.send_event(Message::Clicked(id));
+                }
+            },
+        );
+        Ok(bus)
+    }
+}
+
+// página em arquivo
+
+const WIDTH: i32 = 1280;
+const POINTS: f64 = 0.8; // o WebKit imprime cada pixel da página com 0,8 ponto
+const MAX_POINTS: f64 = 14400.0; // leitores de PDF não passam disso
+const SETTLE: Duration = Duration::from_millis(700); // fontes e animações de entrada assentam
+const COVER: (i32, i32) = (112, 76); // o dobro do tamanho na lista, para telas densas
+const MINIATURE: (i32, i32) = (368, 230);
+const LEAST: usize = 520; // mais perto que isso, a capa vira um borrão de uma palavra
+
+type Finish = Rc<dyn Fn(std::result::Result<(), String>)>;
+
+/// Abre a página fora da tela, com o mesmo desenho da janela, e grava do jeito pedido.
+pub fn draw(store: &Store, id: &str, what: &str, target: &Path, look: Look) -> Result<()> {
+    gtk::init().map_err(|error| Error::new(error.to_string()))?;
+    let server = Server::new(store.clone(), 0, Extras::default())?.start();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_application_prefer_dark_theme(true);
+    }
+    let window = gtk::OffscreenWindow::new();
+    window.set_default_size(WIDTH, 900);
+    let view = webkit2gtk::WebView::with_context(&WebContext::new_ephemeral());
+    if let Some(settings) = WebViewExt::settings(&view) {
+        settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Never);
+    }
+    window.add(&view);
+    window.show_all();
+    let outcome: Rc<RefCell<Option<std::result::Result<(), String>>>> = Rc::default();
+    let finish: Finish = {
+        let outcome = outcome.clone();
+        Rc::new(move |result| {
+            outcome.borrow_mut().get_or_insert(result);
+            gtk::main_quit();
+        })
+    };
+    let (ready, target) = (finish.clone(), target.to_owned());
+    view.connect_load_changed(move |view, event| {
+        if event == LoadEvent::Finished {
+            let (view, target, finish) = (view.clone(), target.clone(), ready.clone());
+            glib::timeout_add_local_once(SETTLE, move || match look {
+                Look::Pdf => print(&view, &target, finish),
+                _ => snapshot(&view, &target, look, finish),
+            });
+        }
+    });
+    view.load_uri(&format!("{}a/{id}/{what}/{CLEAN}", server.url));
+    glib::timeout_add_seconds_local_once(45, move || finish(Err(tr!("too_slow"))));
+    gtk::main();
+    let result = outcome.borrow_mut().take();
+    result
+        .unwrap_or_else(|| Err(tr!("too_slow")))
+        .map_err(Error::new)
+}
+
+fn snapshot(view: &webkit2gtk::WebView, target: &Path, look: Look, finish: Finish) {
+    let region = if look == Look::Whole {
+        SnapshotRegion::FullDocument
+    } else {
+        SnapshotRegion::Visible
+    };
+    let target = target.to_owned();
+    view.snapshot(
+        region,
+        SnapshotOptions::NONE,
+        Cancellable::NONE,
+        move |shot| {
+            let saved = shot.map_err(|error| error.to_string()).and_then(|shot| {
+                let mut whole = ImageSurface::try_from(shot).map_err(|_| "snapshot".to_owned())?;
+                let broken = |error: cairo::Error| error.to_string();
+                let small = match look {
+                    Look::Cover => {
+                        let (left, top, wide) =
+                            busy_part(&mut whole).map_err(|error| error.to_string())?;
+                        let scale = f64::from(COVER.0) / wide as f64;
+                        shrink(&whole, left as f64, top as f64, scale, COVER).map_err(broken)?
+                    }
+                    Look::Miniature => {
+                        let scale = f64::from(MINIATURE.0) / f64::from(whole.width());
+                        shrink(&whole, 0.0, 0.0, scale, MINIATURE).map_err(broken)?
+                    }
+                    Look::Whole | Look::Pdf => whole,
+                };
+                save(&small, &target).map_err(|error| error.to_string())
+            });
+            finish(saved);
+        },
+    );
+}
+
+/// Onde a página tem algo, sem a margem vazia: canto e largura do recorte, na proporção da capa.
+fn busy_part(
+    image: &mut ImageSurface,
+) -> std::result::Result<(usize, usize, usize), cairo::BorrowError> {
+    const STEP: usize = 6;
+    let (stride, wide, tall) = (
+        image.stride() as usize,
+        image.width() as usize,
+        image.height() as usize,
+    );
+    image.flush();
+    let data = image.data()?;
+    let color = |x: usize, y: usize| &data[y * stride + x * 4..][..3];
+    let blank = color(0, 0);
+    let busy = |x, y| {
+        color(x, y)
+            .iter()
+            .zip(blank)
+            .any(|(one, other)| one.abs_diff(*other) > 24)
+    };
+    let (mut left, mut right, mut top) = (wide, 0, tall);
+    for y in (0..tall).step_by(STEP) {
+        for x in (0..wide).step_by(STEP).filter(|x| busy(*x, y)) {
+            (left, right, top) = (left.min(x), right.max(x), top.min(y));
+        }
+    }
+    if left > right {
+        return Ok((0, 0, wide));
+    }
+    let size = ((right - left) * 106 / 100).max(LEAST).min(wide);
+    let start = ((left + right) / 2)
+        .saturating_sub(size / 2)
+        .min(wide - size);
+    Ok((start, top.saturating_sub(size * 6 / 100), size))
+}
+
+/// Folha contínua, para não cortar linha no meio. Página com regra @page foi feita para papel: vai em A4.
+fn print(view: &webkit2gtk::WebView, target: &Path, finish: Finish) {
+    let code = "[Math.ceil(document.documentElement.getBoundingClientRect().height),\
+                /@page/.test(document.documentElement.outerHTML) ? 1 : 0].join()";
+    let (page, target) = (view.clone(), target.to_owned());
+    view.evaluate_javascript(code, None, None, Cancellable::NONE, move |answer| {
+        let text = answer
+            .map(|value| value.to_str().to_string())
+            .unwrap_or_default();
+        let Some((Ok(tall), paper)) = text
+            .split_once(',')
+            .map(|(tall, paper)| (tall.parse::<f64>(), paper))
+        else {
+            return finish(Err(text));
+        };
+        let size = if paper == "1" {
+            gtk::PaperSize::new(Some("iso_a4"))
+        } else {
+            let height = ((tall + 2.0) * POINTS).min(MAX_POINTS);
+            gtk::PaperSize::new_custom(
+                "slate",
+                "slate",
+                f64::from(WIDTH) * POINTS,
+                height,
+                gtk::Unit::Points,
+            )
+        };
+        let (settings, setup) = (gtk::PrintSettings::new(), gtk::PageSetup::new());
+        settings.set("printer", Some("Print to File"));
+        settings.set("output-file-format", Some("pdf"));
+        settings.set("output-uri", Some(&gio::File::for_path(&target).uri()));
+        settings.set_paper_size(&size);
+        setup.set_paper_size(&size);
+        // sem margem: o fundo escuro vai até a borda da folha
+        setup.set_top_margin(0.0, gtk::Unit::Mm);
+        setup.set_bottom_margin(0.0, gtk::Unit::Mm);
+        setup.set_left_margin(0.0, gtk::Unit::Mm);
+        setup.set_right_margin(0.0, gtk::Unit::Mm);
+        let job = PrintOperation::new(&page);
+        job.set_print_settings(&settings);
+        job.set_page_setup(&setup);
+        let failed = finish.clone();
+        job.connect_failed(move |_, error| failed(Err(error.to_string())));
+        let held = RefCell::new(Some(job.clone())); // o trabalho precisa viver até terminar
+        job.connect_finished(move |_| {
+            held.take();
+            finish(Ok(()));
+        });
+        job.print();
+    });
+}

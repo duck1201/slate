@@ -2,18 +2,22 @@
 
 Não é um teste: test_window.py roda este arquivo dentro de um dbus-run-session e confere a saída.
 Uso: janela_real.py PASTA    (dirige e imprime um JSON)
-     janela_real.py --hospeda ACERVO PAGINA CAIXA    (a janela, com uma porta para avaliar JavaScript)
 """
 
+import base64
 import json
 import os
+import re
+import socket
+import struct
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE))
 import slate
 
 TALL = "<!doctype html><title>{}</title><style>body{{margin:0;height:4000px;background:#0d0d0d;color:#eee}}</style><p id=p>Texto</p>"
@@ -29,35 +33,50 @@ SCREENS = """<!doctype html><title>Telas</title><style>body{margin:0;background:
   <script>dois.onclick = () => { a.hidden = true; b.hidden = false; }</script>"""
 
 
-def host(root, page_id, box):
-    """Roda a janela normal e, ao lado, avalia o JavaScript que chegar na pasta 'box'."""
-    import gi
+class Inspector:
+    """Roda JavaScript na janela pelo inspetor remoto do WebKit, que ela já oferece a quem desenvolve."""
 
-    gi.require_version("Gtk", "3.0")
-    gi.require_version("WebKit2", "4.1")
-    from gi.repository import GLib, Gtk
+    ADDRESS = ("127.0.0.1", 9223)
 
-    box = Path(box)
+    def __init__(self):
+        with urllib.request.urlopen("http://{}:{}/".format(*self.ADDRESS), timeout=2) as page:
+            path = re.search(r"/socket/[\w/]+", page.read().decode())[0]
+        self.link, self.count, self.target = socket.create_connection(self.ADDRESS, 5), 0, None
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.link.sendall(
+            f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode()
+        )
+        self.file = self.link.makefile("rb")
+        while self.file.readline().strip():
+            pass
+        while not self.target:
+            message = self.receive()
+            if message.get("method") == "Target.targetCreated":
+                self.target = message["params"]["targetInfo"]["targetId"]
 
-    def look():
-        windows = [window for window in Gtk.Window.list_toplevels() if window.get_child()]
-        if (box / "pergunta").exists() and windows:
-            code = (box / "pergunta").read_text("utf-8")
-            (box / "pergunta").unlink()
+    def send(self, message):
+        raw, mask = json.dumps(message).encode(), os.urandom(4)
+        size = bytes([0x80 | len(raw)]) if len(raw) < 126 else b"\xfe" + struct.pack(">H", len(raw))
+        self.link.sendall(b"\x81" + size + mask + bytes(byte ^ mask[at % 4] for at, byte in enumerate(raw)))
 
-            def answer(view, result):
-                try:
-                    text = view.call_async_javascript_function_finish(result).to_json(0) or "null"
-                except GLib.Error as error:
-                    text = json.dumps("ERRO " + error.message)
-                (box / "rascunho").write_text(text, "utf-8")
-                (box / "rascunho").rename(box / "resposta")
+    def receive(self):
+        size = self.file.read(2)[1] & 127
+        if size > 125:
+            size = struct.unpack(*((">H", self.file.read(2)) if size == 126 else (">Q", self.file.read(8))))[0]
+        return json.loads(self.file.read(size))
 
-            windows[0].get_child().call_async_javascript_function(code, -1, None, None, None, None, answer)
-        return True
-
-    GLib.timeout_add(15, look)
-    slate.run_window(slate.Store(root), page_id)
+    def evaluate(self, code):
+        self.count += 1
+        inner = {"id": self.count, "method": "Runtime.evaluate", "params": {"expression": code, "returnByValue": True}}
+        params = {"targetId": self.target, "message": json.dumps(inner)}
+        self.send({"id": self.count, "method": "Target.sendMessageToTarget", "params": params})
+        while True:
+            message = self.receive()
+            if message.get("method") == "Target.dispatchMessageFromTarget":
+                reply = json.loads(message["params"]["message"])
+                if reply.get("id") == self.count:
+                    return reply["result"]["result"].get("value")
 
 
 class Desk:
@@ -118,12 +137,12 @@ class Desk:
         self.call(desk, self.session, desk + ".Session", method, self.GLib.Variant(kinds, values) if kinds else None)
 
     def open(self, root, page_id):
-        self.box = self.folder / "caixa"
-        self.box.mkdir()
-        env = {**os.environ, "WAYLAND_DISPLAY": "slate-teste", "GDK_BACKEND": "wayland"}
+        env = {**os.environ, "WAYLAND_DISPLAY": "slate-teste", "GDK_BACKEND": "wayland", "SLATE_DIR": str(root)}
+        env["WEBKIT_INSPECTOR_HTTP_SERVER"] = "{}:{}".format(*Inspector.ADDRESS)
         env.pop("DISPLAY", None)
+        self.env, self.inspector = env, None
         self.app = subprocess.Popen(
-            [sys.executable, __file__, "--hospeda", str(root), page_id, str(self.box)],
+            [slate.PROGRAM, "janela", page_id],
             env=env,
             stdout=open(self.folder / "janela.log", "w"),
             stderr=subprocess.STDOUT,
@@ -135,14 +154,21 @@ class Desk:
         time.sleep(0.5)
 
     def js(self, code, seconds=8):
-        (self.box / "resposta").unlink(missing_ok=True)
-        (self.box / "nova").write_text(code, "utf-8")
-        (self.box / "nova").rename(self.box / "pergunta")
+        """O corpo de uma função assíncrona. None quando não deu tempo ou a janela ainda não está de pé."""
         limit = time.monotonic() + seconds
-        while time.monotonic() < limit:
-            if (self.box / "resposta").exists():
-                return json.loads((self.box / "resposta").read_text("utf-8"))
-            time.sleep(0.01)
+        try:
+            self.inspector = self.inspector or Inspector()
+            self.inspector.evaluate(
+                "globalThis.resposta = undefined; (async () => { " + code + " })()"
+                ".then(v => { resposta = [v ?? null]; }, e => { resposta = ['ERRO ' + e]; }); 1"
+            )
+            while time.monotonic() < limit:
+                answer = self.inspector.evaluate("JSON.stringify(globalThis.resposta ?? null)")
+                if answer and answer != "null":
+                    return json.loads(answer)[0]
+                time.sleep(0.01)
+        except (OSError, TypeError, KeyError, ValueError):
+            self.inspector = None
         return None
 
     def point(self, x, y):
@@ -304,13 +330,81 @@ def drive(folder):
         sent = store.requests(screens)
         photos = {path.read_bytes() for path in store.photos(screens, sent[0])} if sent else set()
         results["uma foto por tela"] = [0, 100 if len(photos) == 2 and len(sent[0]["mais"]) == 1 else len(photos)]
+        window = "global.get_window_actors()[0].meta_window"
+        frame_now = f"(()=>{{const r={window}.get_frame_rect();return [r.x,r.y,r.width,r.height]}})()"
+        big = f"{window}.is_maximized ? {window}.is_maximized() : {window}.get_maximized() === 3"
+
+        def good(name, fine):
+            return results.update({name: [0, 100 if fine else 0]})
+
+        def key(*names):
+            for down in (True, False):
+                for name in names if down else reversed(names):
+                    desk.input("NotifyKeyboardKeysym", "(ub)", name, down)
+                    time.sleep(0.05)
+            time.sleep(0.8)
+
+        # a barra do HTML é a da janela: arrastar move, dois cliques maximizam, um clique não faz nada
+        x, y, wide, _ = desk.eval(frame_now)
+        desk.point(700, 20)
+        desk.click()
+        good("um clique na barra não move", desk.eval(frame_now)[:2] == [x, y])
+        time.sleep(0.6)
+        desk.input("NotifyPointerButton", "(ib)", 0x110, True)
+        for _ in range(12):
+            desk.input("NotifyPointerMotionRelative", "(dd)", 8.0, 5.0)
+            time.sleep(0.04)
+        desk.input("NotifyPointerButton", "(ib)", 0x110, False)
+        time.sleep(0.5)
+        moved = desk.eval(frame_now)
+        good("arrastar a barra move a janela", moved[0] > x + 40 and moved[1] > y + 25)
+        desk.left, desk.top = moved[:2]
+        desk.point(700, 20)
+        desk.click()
+        desk.click()
+        time.sleep(1)
+        good("dois cliques maximizam", desk.eval(big))
+        desk.left, desk.top = desk.eval(frame_now)[:2]
+        desk.point(700, 20)
+        desk.click()
+        desk.click()
+        time.sleep(1)
+        good("dois cliques de novo restauram", not desk.eval(big) and desk.eval(frame_now)[2] == wide)
+        # tela cheia pelo teclado, com o foco dentro da página
+        only = "return document.body.classList.contains('only')"
+        key(0xFFC8)
+        good("F11 enche a tela", desk.eval(f"{window}.fullscreen") and desk.js(only))
+        key(0xFF1B)
+        good("Esc sai da tela cheia", not desk.eval(f"{window}.fullscreen") and not desk.js(only))
+
+        # a segunda chamada fala com a janela que já existe
+        def command(*args):
+            return subprocess.run([slate.PROGRAM, *args], env=desk.env, timeout=20).returncode
+
+        good("chamada quieta não troca a página", command("janela", page_id, "--avisar") == 0)
+        time.sleep(0.5)
+        good("quem lê continua onde estava", desk.js("return currentId()") == screens)
+        good("abrir troca a página", command("janela", page_id) == 0)
+        time.sleep(1)
+        good(
+            "e é a mesma janela",
+            desk.js("return currentId()") == page_id and desk.eval("global.get_window_actors().length") == 1,
+        )
+        # fechar guarda o estado, e o programa termina
+        desk.js("shortcut('lista')")
+        time.sleep(0.5)
+        key(0xFFE3, ord("w"))
+        good("Ctrl W fecha", desk.app.wait(8) == 0)
+        state = json.loads((store.root / ".janela.json").read_text("utf-8"))
+        good(
+            "lembra a lista e o tamanho",
+            (state["lista"], state["largura"], state["maximizada"]) == (False, wide, False),
+        )
+        good("não deixa a porta aberta", not (store.root / ".janela.porta").exists())
     finally:
         desk.close()
     print("RESULTADO " + json.dumps(results, ensure_ascii=False))
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--hospeda":
-        host(*sys.argv[2:5])
-    else:
-        drive(Path(sys.argv[1]))
+    drive(Path(sys.argv[1]))

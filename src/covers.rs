@@ -1,0 +1,322 @@
+//! Imagem pequena de cada página para a lista, e de cada opção para a coluna ao lado: em segundo plano, uma por vez.
+
+use crate::disk::remove;
+use crate::error::Result;
+use crate::export::{Look, draw_apart};
+use crate::shelf::Page;
+use crate::store::Store;
+use std::collections::{BTreeSet, VecDeque};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{sleep, spawn};
+use std::time::Duration;
+
+const PATIENCE: Duration = Duration::from_secs(5); // abrir a janela vem antes de enfeitar a lista
+const BREATH: Duration = Duration::from_millis(500);
+
+/// (acervo, página, versão ou letra da opção, destino, feitio)
+type Draw = Box<dyn Fn(&Store, &str, &str, &Path, Look) -> Result<()> + Send + Sync>;
+
+#[derive(Clone)]
+struct Job {
+    id: String,
+    /// A versão ou a letra da opção.
+    what: String,
+    target: PathBuf,
+    look: Look,
+}
+
+#[derive(Default)]
+struct Line {
+    waiting: VecDeque<Job>,
+    asked: BTreeSet<PathBuf>,
+    failed: BTreeSet<PathBuf>,
+}
+
+pub struct Covers {
+    store: Store,
+    draw: Draw,
+    folder: PathBuf,
+    line: Mutex<Line>,
+    news: Condvar,
+}
+
+impl Covers {
+    pub fn new(store: Store, draw: Draw) -> Result<Self> {
+        let folder = store.root.join(".capas");
+        fs::create_dir_all(&folder)?;
+        Ok(Self {
+            store,
+            draw,
+            folder,
+            line: Mutex::default(),
+            news: Condvar::new(),
+        })
+    }
+
+    /// Com as imagens desenhadas de verdade, cada uma num processo à parte.
+    pub fn drawn(store: &Store) -> Result<Self> {
+        let draw = |store: &Store, id: &str, what: &str, target: &Path, look: Look| {
+            draw_apart(store, id, what, target, look)
+        };
+        Self::new(store.clone(), Box::new(draw))
+    }
+
+    pub fn start(self) -> Arc<Self> {
+        let (covers, worker) = {
+            let covers = Arc::new(self);
+            (covers.clone(), covers)
+        };
+        spawn(move || {
+            sleep(PATIENCE);
+            worker.forget_old();
+            loop {
+                let job = worker.next();
+                worker.make(&job);
+                if job.look == Look::Cover {
+                    sleep(BREATH); // a miniatura a pessoa está esperando: entre elas não há pausa
+                }
+            }
+        });
+        covers
+    }
+
+    pub fn path(&self, id: &str, number: u32) -> PathBuf {
+        self.folder.join(format!("{id}-{number}.png"))
+    }
+
+    pub fn option_path(&self, id: &str, token: &str, key: &str) -> PathBuf {
+        self.folder.join(format!("{id}-{token}{key}.png"))
+    }
+
+    fn cover(&self, page: &Page) -> Job {
+        let (id, what) = (page.id.clone(), page.live.to_string());
+        Job {
+            target: self.path(&id, page.live),
+            id,
+            what,
+            look: Look::Cover,
+        }
+    }
+
+    fn option(&self, id: &str, token: &str, key: &str) -> Job {
+        let target = self.option_path(id, token, key);
+        Job {
+            id: id.to_owned(),
+            what: key.to_owned(),
+            target,
+            look: Look::Miniature,
+        }
+    }
+
+    /// Já existe? Se não, entra na fila. Uma que falhou não é tentada de novo nesta janela.
+    pub fn ready(&self, page: &Page) -> bool {
+        self.ask(self.cover(page))
+    }
+
+    /// Como ready, mas passa na frente das capas. `None`: esta não vai ter imagem.
+    pub fn option_ready(&self, id: &str, token: &str, key: &str) -> Option<bool> {
+        let job = self.option(id, token, key);
+        let target = job.target.clone();
+        let ready = self.ask(job);
+        let failed = self.line.lock().expect("fila").failed.contains(&target);
+        (ready || !failed).then_some(ready)
+    }
+
+    fn ask(&self, job: Job) -> bool {
+        if job.target.is_file() {
+            return true;
+        }
+        let mut line = self.line.lock().expect("fila");
+        if line.asked.insert(job.target.clone()) {
+            let place = match job.look {
+                Look::Miniature => line
+                    .waiting
+                    .iter()
+                    .take_while(|job| job.look == Look::Miniature)
+                    .count(),
+                _ => line.waiting.len(),
+            };
+            line.waiting.insert(place, job);
+            self.news.notify_one();
+        }
+        false
+    }
+
+    fn next(&self) -> Job {
+        let mut line = self.line.lock().expect("fila");
+        loop {
+            match line.waiting.pop_front() {
+                Some(job) => return job,
+                None => line = self.news.wait(line).expect("fila"),
+            }
+        }
+    }
+
+    fn make(&self, job: &Job) {
+        match self.try_make(job) {
+            Ok(false) => return, // a página já andou: a imagem nova vem atrás
+            Ok(true) => {}
+            Err(_) => {
+                self.line
+                    .lock()
+                    .expect("fila")
+                    .failed
+                    .insert(job.target.clone());
+            }
+        }
+        let _ = self.store.disk.touch();
+    }
+
+    fn try_make(&self, job: &Job) -> Result<bool> {
+        if !self.current(&job.id)?.contains(&job.target) {
+            return Ok(false);
+        }
+        let name = job.target.file_name().unwrap_or_default().to_string_lossy();
+        let draft = job.target.with_file_name(format!(".{name}"));
+        remove(&draft);
+        (self.draw)(&self.store, &job.id, &job.what, &draft, job.look)?;
+        fs::rename(draft, &job.target)?;
+        let current = self.current(&job.id)?;
+        for old in self.images() {
+            if owner(&old) == Some(&job.id) && !current.contains(&old) {
+                remove(&old);
+            }
+        }
+        Ok(true)
+    }
+
+    /// As imagens que a página tem hoje.
+    fn current(&self, id: &str) -> Result<BTreeSet<PathBuf>> {
+        let page = self.store.get(id)?;
+        let options = page.options.iter().flat_map(|offer| {
+            offer
+                .items
+                .iter()
+                .map(|item| self.option_path(id, &offer.token, &item.key))
+                .collect::<Vec<_>>()
+        });
+        Ok(options.chain([self.path(id, page.live)]).collect())
+    }
+
+    fn images(&self) -> Vec<PathBuf> {
+        let entries = fs::read_dir(&self.folder).into_iter().flatten().flatten();
+        entries
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|kind| kind == "png"))
+            .collect()
+    }
+
+    /// Imagem de página que não existe mais.
+    fn forget_old(&self) {
+        let known: BTreeSet<String> = self
+            .store
+            .list()
+            .into_iter()
+            .chain(self.store.trashed())
+            .map(|page| page.id)
+            .collect();
+        for path in self.images() {
+            if !owner(&path).is_some_and(|id| known.contains(id)) {
+                remove(&path);
+            }
+        }
+    }
+}
+
+/// O id da página no nome da imagem.
+fn owner(path: &Path) -> Option<&str> {
+    Some(path.file_stem()?.to_str()?.rsplit_once('-')?.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::Error;
+    use crate::publishing::Details;
+
+    fn shop() -> (tempfile::TempDir, Store, Page) {
+        let folder = tempfile::tempdir().unwrap();
+        let (store, source) = (
+            Store::at(&folder.path().join("acervo")).unwrap(),
+            folder.path().join("p.html"),
+        );
+        fs::write(&source, "<title>Capa</title>").unwrap();
+        let page = store
+            .publisher
+            .publish(&source, "", &Details::default())
+            .unwrap()
+            .0;
+        let details = Details {
+            id: Some(page.id.clone()),
+            base: Some(1),
+            ..Details::default()
+        };
+        let page = store
+            .publisher
+            .offer(&[source.clone(), source], &[], &details)
+            .unwrap()
+            .0;
+        (folder, store, page)
+    }
+    fn covers(store: &Store, works: bool) -> Covers {
+        let draw = move |_: &Store, _: &str, _: &str, target: &Path, _: Look| {
+            if works {
+                Ok(fs::write(target, "imagem")?)
+            } else {
+                Err(Error::new("sem desenho"))
+            }
+        };
+        Covers::new(store.clone(), Box::new(draw)).unwrap()
+    }
+    fn names(covers: &Covers) -> Vec<String> {
+        covers
+            .images()
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn miniatures_pass_ahead_of_covers() {
+        let (_folder, store, page) = shop();
+        let covers = covers(&store, true);
+        let token = page.options.as_ref().unwrap().token.clone();
+        assert!(!covers.ready(&page));
+        assert_eq!(covers.option_ready(&page.id, &token, "a"), Some(false));
+        assert_eq!(covers.option_ready(&page.id, &token, "b"), Some(false));
+        assert_eq!(
+            [covers.next().what, covers.next().what, covers.next().what],
+            ["a", "b", "1"]
+        );
+    }
+
+    #[test]
+    fn options_get_a_picture_each_and_lose_it_when_one_is_chosen() {
+        let (_folder, store, page) = shop();
+        let covers = covers(&store, true);
+        let token = page.options.as_ref().unwrap().token.clone();
+        covers.make(&covers.option(&page.id, &token, "b"));
+        covers.make(&covers.cover(&page)); // a capa da página não derruba as das opções
+        assert_eq!(covers.option_ready(&page.id, &token, "b"), Some(true));
+        let late = covers.option(&page.id, &token, "a");
+        let page = store.publisher.choose(&page.id, "b").unwrap();
+        covers.make(&late); // atrasada: a oferta já acabou
+        covers.make(&covers.cover(&page));
+        assert_eq!(names(&covers), [format!("{}-2.png", page.id)]);
+        fs::remove_dir_all(store.root.join(&page.id)).unwrap();
+        covers.forget_old();
+        assert!(names(&covers).is_empty());
+    }
+
+    #[test]
+    fn picture_that_failed_is_reported_as_never_coming() {
+        let (_folder, store, page) = shop();
+        let covers = covers(&store, false);
+        let token = page.options.as_ref().unwrap().token.clone();
+        assert_eq!(covers.option_ready(&page.id, &token, "a"), Some(false));
+        covers.make(&covers.option(&page.id, &token, "a"));
+        assert_eq!(covers.option_ready(&page.id, &token, "a"), None);
+    }
+}

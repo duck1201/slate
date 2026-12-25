@@ -4,12 +4,32 @@ version = "2.0.0"
 edition = "2024"
 license = "MIT"
 description = "Local HTML pages made by Claude Code, with versions, in their own window"
-default-run = "slate"
+exclude = ["tests/*.py"]
 
 [dependencies]
-tao = "0.38"
-wry = "0.58"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4", features = ["string"] }
+getrandom = "0.4"
+html5gum = "0.9"
+httparse = "1"
+include_dir = "0.7"
+mime_guess = "2"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sys-locale = "0.3"
+tao = "0.38"
+unicode-normalization = "0.1"
+wry = "0.58"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cairo-rs = { version = "0.22", features = ["png"] }
+gtk = "0.19"
+javascriptcore-rs = "2.1"
+webkit2gtk = { version = "3.1", features = ["v2_40"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 [profile.release]
 strip = true

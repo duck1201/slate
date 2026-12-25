@@ -1,4 +1,4 @@
-/* A barra de cima: título, menu de ações e, na janela GTK, os botões e o arrasto dela. */
+/* A barra de cima: título, menu de ações e, na janela do Slate, os botões e o arrasto dela. */
 import { $, make, icon } from './dom.js';
 import { host } from './host.js';
 import { current, onRender } from './state.js';
@@ -45,6 +45,20 @@ if (host.controls) {
     }),
   );
   $('controls').hidden = !host.controls.length;
-  $('bar').onpointermove = event => host.overBar(!event.target.closest('button'));
-  $('bar').onpointerleave = () => host.overBar(false);
+}
+if (host.ownBar) {
+  const PULL = 4; // menos que isto ainda é um clique
+  let held = null;
+  $('bar').onpointerdown = event => {
+    held = event.button || event.target.closest('button') ? null : event;
+  };
+  $('bar').onpointermove = event => {
+    if (!held || !(event.buttons & 1)) return;
+    if (Math.max(Math.abs(event.clientX - held.clientX), Math.abs(event.clientY - held.clientY)) <= PULL) return;
+    held = null;
+    host.drag();
+  };
+  $('bar').ondblclick = event => {
+    if (!event.target.closest('button')) host.control('maximizar');
+  };
 }

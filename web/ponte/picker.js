@@ -84,7 +84,10 @@ function see() {
   if (event.target === over && (!hovered || holds(hovered, event))) return; // continua nele, ou já esperando por ele
   over = event.target;
   clearTimeout(settling);
-  settling = setTimeout(() => rest(picking ? subjectAt(last) : null), SETTLE);
+  settling = setTimeout(() => {
+    if (waiting) over = null; // há movimento mais novo por ver: a espera recomeça nele
+    else rest(picking ? subjectAt(last) : null);
+  }, SETTLE);
   if (hovered && performance.now() - (leftAt ||= performance.now()) > LINGER) outline(chosen, (hovered = null));
 }
 /* passar por cima não acende nada: o contorno espera o mouse pousar, e o antigo não fica para trás. Só o contorno

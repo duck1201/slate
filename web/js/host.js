@@ -1,6 +1,7 @@
 /* Onde a interface está rodando. Os dois adaptadores têm os mesmos métodos: quem usa não pergunta qual é. */
 class Browser {
   controls = null;
+  ownBar = false;
   startsWithList = true;
   canPhotograph = false;
   canReopen = false;
@@ -8,59 +9,52 @@ class Browser {
   photograph() {
     return Promise.resolve('');
   }
-  photographed() {}
   notify() {}
   reopen() {}
   rememberList() {}
-  overBar() {}
+  drag() {}
   control() {}
   toggleFullscreen() {
     return document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   }
 }
 
-/* A janela GTK: manda recados por um atributo do documento, que o mundo isolado dela lê e repassa. */
-class GtkWindow {
-  canPhotograph = true;
+/* A janela do Slate: recebe recados por HTTP, com uma chave que só esta interface tem. */
+class SlateWindow {
   canReopen = true;
-  #waiting = null;
-  #queue = Promise.resolve();
-  #timer = 0;
-  #over = false;
+  #key;
+  #photos = Promise.resolve();
 
-  constructor({ controles, lista }) {
+  constructor({ controles, barra, lista, foto }, key) {
     this.controls = controles;
+    this.ownBar = barra; // a barra do HTML é também a da janela: arrastar move, dois cliques maximizam
     this.startsWithList = lista;
+    this.canPhotograph = foto;
+    this.#key = key;
   }
 
-  #send(tipo, data = {}) {
-    document.documentElement.dataset.recado = JSON.stringify({ tipo, ...data });
-    document.dispatchEvent(new Event('janela'));
+  async #send(tipo, data = {}) {
+    const reply = await fetch('/api/janela', {
+      method: 'POST',
+      headers: { 'X-Slate': '1', 'X-Janela': this.#key },
+      body: JSON.stringify({ tipo, ...data }),
+    });
+    return reply.ok ? reply.json() : {};
   }
 
   /* devolve o nome da foto, ou vazio: sem foto o pedido segue do mesmo jeito. Uma de cada vez */
   photograph(box) {
-    this.#queue = this.#queue.then(() => this.#shoot(box));
-    return this.#queue;
-  }
-  #shoot(box) {
-    return new Promise(resolve => {
-      this.#waiting = resolve;
-      this.#timer = setTimeout(() => this.photographed(''), 700);
-      this.#send('foto', { area: [box.x, box.y, box.width, box.height].map(Math.round) });
+    const late = new Promise(resolve => {
+      setTimeout(resolve, 700, {});
     });
-  }
-
-  photographed(name) {
-    clearTimeout(this.#timer);
-    this.#waiting?.(name);
-    this.#waiting = null;
-  }
-
-  overBar(dentro) {
-    if (dentro === this.#over) return;
-    this.#over = dentro;
-    this.#send('barra', { dentro });
+    const area = [box.x, box.y, box.width, box.height].map(Math.round);
+    this.#photos = this.#photos
+      .then(() => Promise.race([this.#send('foto', { area }), late]))
+      .then(
+        ({ foto }) => foto || '',
+        () => '',
+      );
+    return this.#photos;
   }
 
   notify(page, texto) {
@@ -72,6 +66,9 @@ class GtkWindow {
   rememberList(aberta) {
     this.#send('lista', { aberta });
   }
+  drag() {
+    this.#send('arrastar');
+  }
   control(name) {
     this.#send(name);
   }
@@ -80,5 +77,5 @@ class GtkWindow {
   }
 }
 
-const about = document.documentElement.dataset.janela;
-export const host = about ? new GtkWindow(JSON.parse(about)) : new Browser();
+const about = JSON.parse(document.documentElement.dataset.slate || '{}');
+export const host = about.janela ? new SlateWindow(about.janela, about.chave) : new Browser();

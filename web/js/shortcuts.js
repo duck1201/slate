@@ -1,4 +1,4 @@
-/* Atalhos. A janela GTK chama shortcut() direto, para valerem mesmo com o foco dentro da página. */
+/* Atalhos. A janela chama shortcut() direto, para valerem mesmo com o foco dentro da página. */
 import { $ } from './dom.js';
 import { host } from './host.js';
 import { toast, guard } from './notices.js';

@@ -16,12 +16,9 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import GLib, Gtk, WebKit2
-
 import slate
-from app.covers import Covers
-from app.exporting import draw_cover
-from app.server import Actions, Handler
+from gi.repository import GLib, Gtk, WebKit2
+from slate import Actions, Covers, Handler
 
 gc.disable()  # como na janela: objeto do WebKit só pode ser coletado na thread principal
 
@@ -440,7 +437,7 @@ class ViewerTest(unittest.TestCase):
         self.assertEqual(self.js(sizes), before)
 
     def test_miniatures_show_every_option_whole(self):
-        self.server.covers = covers = Covers(self.store, draw_cover)
+        self.server.covers = covers = Covers(self.store)
         page = self.offer_four()
         self.assertEqual(self.js("document.querySelectorAll('.mini.coming').length"), 4)
         token = self.store.get(page)["options"]["token"]
@@ -550,7 +547,7 @@ class ViewerTest(unittest.TestCase):
 
     def test_list_covers_are_not_downloaded_again_when_the_list_changes(self):
         pages = [self.publish("Uma"), self.publish("Duas")]
-        self.server.covers = covers = Covers(self.store, draw_cover)
+        self.server.covers = covers = Covers(self.store)
         for page in pages:
             covers.make(page, 1)
         self.open(pages[0])
@@ -1388,6 +1385,9 @@ class ViewerTest(unittest.TestCase):
       const aceso = () => [...document.documentElement.children].filter(e => e.localName === 'div').length;
       if (data.teste === 'corre') { let n = 0, visto = 0; const anda = () => { visto += aceso(); passa(20 + 40 * (n++ % 4));
         if (n < 12) setTimeout(anda, 30); else parent.postMessage({retrato: [visto]}, '*'); }; anda(); }
+      if (data.teste === 'engasga') { passa(20); setTimeout(() => {
+        const fim = performance.now() + 120; while (performance.now() < fim); passa(60);
+        setTimeout(() => parent.postMessage({retrato: [aceso()]}, '*')); }, 50); }
       if (data.teste === 'pousa') { passa(60); setTimeout(() => parent.postMessage({retrato: [aceso()]}, '*'), 200); } });</script>"""
 
     def test_outline_waits_for_the_pointer_to_rest(self):
@@ -1398,6 +1398,17 @@ class ViewerTest(unittest.TestCase):
         self.click("#ask")
         self.pause(60)
         self.assertEqual(self.page_does("corre"), [0], "passar por cima não pode acender")
+        self.assertEqual(self.page_does("pousa"), [1])
+
+    def test_outline_never_lights_where_the_pointer_no_longer_is(self):
+        """Um engasgo da máquina faz a espera vencer com um movimento ainda na fila."""
+        page = self.publish("Botões", self.PASSING)
+        self.open(page)
+        self.showing(page, 1)
+        self.listen()
+        self.click("#ask")
+        self.pause(60)
+        self.assertEqual(self.page_does("engasga"), [0])
         self.assertEqual(self.page_does("pousa"), [1])
 
     def test_version_ticks_go_to_that_version(self):

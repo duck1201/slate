@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -16,10 +17,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import slate
-from app.assets import WEB
-from app.covers import Covers
-from app.disk import Disk
-from app.exporting import draw_cover
+from slate import WEB, Covers
 
 
 class Base(unittest.TestCase):
@@ -123,11 +121,11 @@ class RequestTest(Base):
     def setUp(self):
         super().setUp()
         self.page_id = self.store.publish(self.page())[0]["id"]
-        self.program = Path(slate.__file__)
+        self.program = slate.PROGRAM
 
     def wait(self):
         process = subprocess.Popen(
-            [sys.executable, str(self.program), "esperar", self.page_id],
+            [str(self.program), "esperar", self.page_id],
             text=True,
             env={**os.environ, "SLATE_DIR": str(self.store.root)},
             stdout=subprocess.PIPE,
@@ -159,20 +157,21 @@ class RequestTest(Base):
 
     def test_waiting_follows_an_update_of_the_program(self):
         """A espera dura horas: se o programa muda no meio, quem responde é o novo, não o que ficou na memória."""
-        home = self.tmp / "programa"
-        for part in ("app", "web", "fontes"):
-            shutil.copytree(self.program.parent / part, home / part, ignore=shutil.ignore_patterns("__pycache__"))
-        self.program = Path(shutil.copy(self.program, home))
+        self.program = Path(shutil.copy(self.program, self.tmp / "slate"))
         process = self.wait()
         self.until_listening()
         time.sleep(0.5)
-        report = home / "app/report.py"
-        report.write_text(report.read_text("utf-8").replace('f"PEDIDO {', 'f"PEDIDO NOVO {'), "utf-8")
+        fresh = self.tmp / "novo"  # o programa novo, que diz quem é e segue igual
+        fresh.write_text(f'#!/bin/sh\necho "PROGRAMA NOVO $1 $2"\nexec "{slate.PROGRAM}" "$@"\n', "utf-8")
+        fresh.chmod(0o755)
+        fresh.replace(self.program)
         time.sleep(6)
         self.assertIsNone(process.poll())
         self.assertTrue(self.store.listening(self.page_id))
         self.store.ask(self.page_id, 1, [{"pedido": "deixa menor"}])
-        self.assertIn("PEDIDO NOVO 1: deixa menor", process.communicate(timeout=5)[0])
+        out = process.communicate(timeout=5)[0]
+        self.assertTrue(out.startswith(f"PROGRAMA NOVO esperar {self.page_id}\n"), out)
+        self.assertIn("PEDIDO 1: deixa menor", out)
 
     def test_one_request_can_point_to_several_elements(self):
         self.store.ask(
@@ -345,18 +344,24 @@ class RequestTest(Base):
 
     def test_new_version_never_shows_before_its_requests_are_done(self):
         """O que a janela lê a cada aviso: versão nova com o pedido ainda aberto daria um aviso incompleto."""
-        self.store.ask(self.page_id, 1, [{"pedido": "um"}])
-        touch, seen = Disk.touch, []
+        folder, seen, over = self.store.root / self.page_id, set(), threading.Event()
 
-        def watched(disk):
-            touch(disk)
-            page = self.store.overview()[0]
-            seen.append((page["live"], page["pedidos"][0]["estado"]))
+        def watch():
+            while not over.is_set():
+                with contextlib.suppress(FileNotFoundError):
+                    live = json.loads((folder / "meta.json").read_text("utf-8"))["live"]
+                    states = [item["estado"] for item in json.loads((folder / "pedidos.json").read_text("utf-8"))]
+                    seen.add((live, states[live - 2] if live > 1 else "novo"))
 
-        with mock.patch.object(Disk, "touch", watched):
-            self.store.publish(self.page(), page_id=self.page_id, base=1, done=[1])
-        self.assertEqual(seen[-1], (2, "feito"))
-        self.assertNotIn((2, "novo"), seen)
+        self.store.ask(self.page_id, 1, [{"pedido": str(number)} for number in range(12)])
+        watcher = threading.Thread(target=watch)
+        watcher.start()
+        for number in range(1, 13):
+            self.store.publish(self.page(), page_id=self.page_id, base=number, done=[number])
+        over.set()
+        watcher.join()
+        self.assertIn((13, "feito"), seen)
+        self.assertEqual({state for live, state in seen if live > 1}, {"feito"})
 
     def test_forgotten_request_is_pointed_out_and_can_be_closed(self):
         self.store.ask(self.page_id, 1, [{"pedido": "um"}, {"pedido": "dois"}])
@@ -590,78 +595,36 @@ class SaveTest(Base):
 
 
 class CoverTest(Base):
-    def test_each_page_gets_one_small_cover_of_its_current_version(self):
+    def test_pictures_come_in_the_size_of_their_place(self):
         page_id = self.store.publish(self.page("<h1>Capa</h1>"))[0]["id"]
-        covers = Covers(self.store, draw_cover)
-        self.assertFalse(covers.ready(self.store.get(page_id)))
+        page = self.store.offer([self.page("<h1>a</h1>")] * 2, page_id=page_id, base=1)[0]
+        covers, token = Covers(self.store), page["options"]["token"]
         covers.make(page_id, 1)
-        head = covers.path(page_id, 1).read_bytes()[:24]
-        self.assertEqual((head[1:4], int.from_bytes(head[16:20]), int.from_bytes(head[20:24])), (b"PNG", 112, 76))
-        self.assertTrue(covers.ready(self.store.get(page_id)))
-        self.store.publish(self.page("<h1>Nova</h1>"), page_id=page_id, base=1)
-        covers.make(page_id, 1)  # atrasada: a página já andou
-        covers.make(page_id, 2)
-        self.assertEqual([path.name for path in covers.folder.iterdir()], [f"{page_id}-2.png"])
-        shutil.rmtree(self.store.root / page_id)
-        covers.forget_old()
-        self.assertEqual(list(covers.folder.iterdir()), [])
-
-    def test_options_get_a_picture_each_and_lose_it_when_one_is_chosen(self):
-        page_id = self.store.publish(self.page("<h1>Antes</h1>"))[0]["id"]
-        sources = [self.page(f"<h1>{letter}</h1>") for letter in "a"] * 2
-        self.store.offer(sources, page_id=page_id, base=1)
-        page, covers = self.store.get(page_id), Covers(self.store, draw_cover)
-        token = page["options"]["token"]
-        self.assertIs(covers.option_ready(page, "b"), False)
         covers.make_option(page_id, token, "b")
-        head = covers.option_path(page_id, token, "b").read_bytes()[:24]
-        self.assertEqual((int.from_bytes(head[16:20]), int.from_bytes(head[20:24])), (368, 230))
-        covers.make(page_id, 1)  # a capa da página não derruba as das opções
-        self.assertIs(covers.option_ready(page, "b"), True)
-        self.store.choose(page_id, "b")
-        covers.make_option(page_id, token, "a")  # atrasada: a oferta já acabou
-        covers.make(page_id, 2)
-        self.assertEqual([path.name for path in covers.folder.iterdir()], [f"{page_id}-2.png"])
-
-    def test_picture_that_failed_is_reported_as_never_coming(self):
-        page_id = self.store.publish(self.page("<h1>Antes</h1>"))[0]["id"]
-        self.store.offer([self.page("<h1>a</h1>")] * 2, page_id=page_id, base=1)
-
-        def broken(*_):
-            raise slate.SlateError("sem desenho")
-
-        page, covers = self.store.get(page_id), Covers(self.store, broken)
-        covers.option_ready(page, "a")
-        covers.make_option(page_id, page["options"]["token"], "a")
-        self.assertIsNone(covers.option_ready(page, "a"))
+        for path, size in ((covers.path(page_id, 1), (112, 76)), (covers.option_path(page_id, token, "b"), (368, 230))):
+            head = path.read_bytes()[:24]
+            self.assertEqual((head[1:4], int.from_bytes(head[16:20]), int.from_bytes(head[20:24])), (b"PNG", *size))
 
 
 class ProjectTest(Base):
+    def project_from(self, folder):
+        with contextlib.chdir(folder):
+            out = self.cli("publicar", self.page(), "--sem-abrir")[1]
+        return self.store.get(out.splitlines()[0].removeprefix("id: "))["project"]
+
     def test_project_is_the_git_root_or_the_folder(self):
         inner = self.tmp / "MouseHub/src/ui"
         inner.mkdir(parents=True)
-        self.assertEqual(slate.project_name(inner), "ui")
+        self.assertEqual(self.project_from(inner), "ui")
         (self.tmp / "MouseHub/.git").mkdir()
-        self.assertEqual(slate.project_name(inner), "MouseHub")
-        self.assertEqual(slate.project_name(Path.home()), "")
+        self.assertEqual(self.project_from(inner), "MouseHub")
+        self.assertEqual(self.project_from(Path.home()), "")
 
     def test_old_page_gains_a_project_and_keeps_it(self):
         page_id = self.store.publish(self.page())[0]["id"]
         self.store.publish(self.page(), page_id=page_id, base=1, project="A")
         self.store.publish(self.page(), page_id=page_id, base=2, project="B")
         self.assertEqual(self.store.get(page_id)["project"], "A")
-
-
-class WindowStateTest(Base):
-    def test_remembers_size_and_list(self):
-        state = {"largura": 900, "altura": 700, "maximizada": True, "lista": False}
-        slate.save_window_state(self.store, state)
-        self.assertEqual(slate.load_window_state(self.store), state)
-
-    def test_broken_file_falls_back(self):
-        for broken in ("{", "[]", '{"largura": "x", "altura": null, "lista": 3}'):
-            (self.store.root / ".janela.json").write_text(broken, "utf-8")
-            self.assertEqual(slate.load_window_state(self.store), slate.WINDOW_DEFAULTS)
 
 
 class DamageTest(Base):
