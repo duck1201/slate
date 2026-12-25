@@ -29,7 +29,9 @@ pub fn downloads_folder() -> PathBuf {
     let home = std::env::home_dir().unwrap_or_default();
     let asked = Command::new("xdg-user-dir").arg("DOWNLOAD").output().ok();
     let named = asked.map(|out| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()));
-    [named.unwrap_or_default(), home.join("Downloads")]
+    // sem pasta configurada, ele responde a pasta pessoal
+    let named = named.filter(|path| *path != home).unwrap_or_default();
+    [named, home.join("Downloads")]
         .into_iter()
         .find(|path| path.is_dir())
         .unwrap_or(home)
@@ -51,6 +53,20 @@ pub fn free_name(wanted: PathBuf) -> PathBuf {
         .chain(others)
         .find(|path| !path.exists())
         .unwrap_or(wanted.clone())
+}
+
+/// Ensina o Claude Code a usar o Slate. Uma skill que é atalho para outra pasta fica como está.
+pub fn install_skill() -> Result<PathBuf> {
+    let folder = std::env::home_dir()
+        .unwrap_or_default()
+        .join(".claude/skills/slate");
+    if !folder.is_symlink() {
+        fs::create_dir_all(&folder)?;
+        for (name, text) in assets::SKILL {
+            fs::write(folder.join(name), text)?;
+        }
+    }
+    Ok(folder)
 }
 
 /// Põe o Slate no menu de aplicativos. Pode rodar de novo à vontade.

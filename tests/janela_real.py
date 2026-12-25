@@ -8,6 +8,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import socket
 import struct
 import subprocess
@@ -31,6 +32,23 @@ SCREENS = """<!doctype html><title>Telas</title><style>body{margin:0;background:
   button,h2{position:fixed;left:40px;width:200px;height:40px;margin:0} #um{top:20px} #dois{top:80px;} h2{top:200px;font-size:30px}</style>
   <button id=um aria-current=page>Um</button><button id=dois>Dois</button><h2 id=a>Primeira</h2><h2 id=b hidden>Segunda</h2>
   <script>dois.onclick = () => { a.hidden = true; b.hidden = false; }</script>"""
+
+
+# o link se clica sozinho ao abrir: sem gesto da pessoa, não pode ir a lugar nenhum
+OUTSIDE = """<!doctype html><html data-memoria><title>Saídas</title><style>body{margin:0;background:#0d0d0d}
+  a,input,button{position:absolute;left:40px;width:200px;height:40px;margin:0}</style>
+  <a id=fora style="top:20px" href="https://exemplo.invalid/fora" target=_blank>Fora</a>
+  <button id=baixa style="top:80px">Baixar</button>
+  <input id=campo style="top:140px"><button style="top:200px">Sair do campo</button>
+  <script>
+  const salva = nome => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['a,b']));
+    a.download = nome; a.click(); URL.revokeObjectURL(a.href); };
+  fora.click(); salva('sozinho.csv'); baixa.onclick = () => salva('dados.csv')</script>"""
+
+
+def typed(store, page_id):
+    fields = store.memory(page_id).get("campos", [])
+    return next((field["valor"] for field in fields if field["onde"] == "#campo"), None)
 
 
 class Inspector:
@@ -86,6 +104,15 @@ class Desk:
         from gi.repository import Gio, GLib
 
         self.GLib, self.folder = GLib, folder
+        # um xdg-open que só anota, e o Slate no menu: o GNOME só deixa vir para a frente quem ele conhece
+        home, self.home, self.opened = folder / "casa", folder / "casa", folder / "abertos"
+        (home / "bin").mkdir(parents=True)
+        (home / "Downloads").mkdir()
+        (home / "bin/xdg-open").write_text(f'#!/bin/sh\necho "$1" >> "{self.opened}"\n', "utf-8")
+        (home / "bin/xdg-open").chmod(0o755)
+        subprocess.run(
+            [slate.PROGRAM, "instalar"], env={**os.environ, "HOME": str(home)}, check=True, capture_output=True
+        )
         self.shell = subprocess.Popen(
             [
                 "gnome-shell",
@@ -106,6 +133,10 @@ class Desk:
         # enquanto o GNOME ainda abre, ele ignora o pedido, e as atividades ficariam por cima engolindo o mouse
         self.wait(lambda: self.eval("Main.layoutManager._startingUp") is False, 40)
         self.eval("Main.overview.hide()")
+        self.eval(  # teclado com acentos
+            "new imports.gi.Gio.Settings({schema_id: 'org.gnome.desktop.input-sources'})"
+            ".set_value('sources', new imports.gi.GLib.Variant('a(ss)', [['xkb', 'us+intl']])); 1"
+        )
         self.wait(lambda: self.eval("Main.overview.visible") is False)
         desk = "org.gnome.Mutter.RemoteDesktop"
         self.session = self.call(desk, "/org/gnome/Mutter/RemoteDesktop", desk, "CreateSession")[0]
@@ -140,9 +171,11 @@ class Desk:
         env = {**os.environ, "WAYLAND_DISPLAY": "slate-teste", "GDK_BACKEND": "wayland", "SLATE_DIR": str(root)}
         env["WEBKIT_INSPECTOR_HTTP_SERVER"] = "{}:{}".format(*Inspector.ADDRESS)
         env.pop("DISPLAY", None)
+        self.program = shutil.copy(slate.PROGRAM, self.folder / "slate")
+        env.update(HOME=str(self.home), PATH=f"{self.home}/bin:{os.environ['PATH']}")
         self.env, self.inspector = env, None
         self.app = subprocess.Popen(
-            [slate.PROGRAM, "janela", page_id],
+            [self.program, "janela", page_id],
             env=env,
             stdout=open(self.folder / "janela.log", "w"),
             stderr=subprocess.STDOUT,
@@ -167,7 +200,7 @@ class Desk:
                 if answer and answer != "null":
                     return json.loads(answer)[0]
                 time.sleep(0.01)
-        except (OSError, TypeError, KeyError, ValueError):
+        except (OSError, TypeError, KeyError, ValueError, IndexError):  # a janela pode fechar no meio da resposta
             self.inspector = None
         return None
 
@@ -390,6 +423,64 @@ def drive(folder):
             "e é a mesma janela",
             desk.js("return currentId()") == page_id and desk.eval("global.get_window_actors().length") == 1,
         )
+        # o que sai da janela: link para fora, arquivo baixado, aviso do sistema
+        outside = publish("Saídas", OUTSIDE)["id"]
+        desk.js(f"await visit('{outside}')")
+        time.sleep(1.2)
+        desk.left, desk.top = desk.eval(frame_now)[:2]
+        left, top = desk.js("const r = document.getElementById('stage').getBoundingClientRect(); return [r.x, r.y]")
+        good("a página não abre link sozinha", not desk.opened.exists())
+        press(100, 40)
+        time.sleep(1)
+        opened = desk.opened.read_text("utf-8").split() if desk.opened.exists() else []
+        good("link clicado vai para o navegador", opened == ["https://exemplo.invalid/fora"])
+        good("e a janela continua na página", desk.js("return currentId()") == outside)
+        press(100, 100)
+        time.sleep(1.5)
+        saved = desk.home / "Downloads/dados.csv"
+        good("download cai na pasta certa", saved.exists() and saved.read_text("utf-8") == "a,b")
+        good(
+            "e a pessoa fica sabendo",
+            desk.js("return document.getElementById('toast-text').textContent") == "dados.csv salvo em Downloads",
+        )
+        good("a página não baixa nada sozinha", not (desk.home / "Downloads/sozinho.csv").exists())
+        press(100, 160)
+        for name in (0xFE51, ord("a")):  # acento morto e a letra
+            key(name)
+        press(100, 220)
+        good("acento funciona", desk.js("return document.title") == "Saídas" and typed(store, outside) == "á")
+        notices = "Main.messageTray.getSources().flatMap(source => source.notifications)"
+        desk.eval(f"{window}.minimize()")
+        time.sleep(1)
+        update(page_id)
+        time.sleep(1)
+        good("aviso do sistema com a janela escondida", desk.eval(f"{notices}.some(one => one.title === 'Alta')"))
+        banner = "(()=>{const b=Main.messageTray._banner; if(!b) return null; const [x,y]=b.get_transformed_position(); return [x+b.width/2,y+b.height/2]})()"
+        desk.wait(lambda: desk.eval(banner), 10)
+        time.sleep(0.5)
+        desk.left = desk.top = 0
+        desk.point(*desk.eval(banner))
+        desk.click()
+        time.sleep(1.5)
+        good(
+            "clicar no aviso traz a página",
+            desk.js("return currentId()") == page_id and not desk.eval(f"{window}.minimized"),
+        )
+        # o programa muda com a janela aberta: ela avisa e volta já no novo, na mesma página
+        os.utime(desk.program)
+        button = "document.getElementById('toast-act')"
+        desk.wait(
+            lambda: desk.js(f"return !document.getElementById('toast').hidden && {button}.textContent") == "Reabrir", 10
+        )
+        before = desk.js("return performance.timeOrigin")
+        desk.js(f"{button}.click()")
+        time.sleep(1)
+        desk.inspector = None
+        desk.wait(lambda: desk.js("return Boolean(shown('slot'))") is True, 20)
+        again = desk.js("return performance.timeOrigin") != before
+        good("reabre na mesma página", again and desk.js("return currentId()") == page_id and desk.app.poll() is None)
+        time.sleep(1)
+        wide = desk.eval(frame_now)[2]
         # fechar guarda o estado, e o programa termina
         desk.js("shortcut('lista')")
         time.sleep(0.5)

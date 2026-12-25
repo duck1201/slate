@@ -1,0 +1,72 @@
+![Slate](icones/banner-pt.png)
+
+[English](README.md)
+
+O Slate mostra numa janela própria as páginas HTML que o Claude Code faz para você, com histórico de versões. Você aponta o
+que quer mudar na própria página, e o pedido chega na sessão com foto, linha do código e contexto.
+
+![A janela do Slate, com um pedido sendo escrito sobre uma página](docs/imagens/janela-pt.png)
+
+Tudo fica na sua máquina: o servidor vive dentro da janela e só escuta em 127.0.0.1. As páginas rodam isoladas, sem acesso à
+internet, aos seus arquivos ou umas às outras.
+
+## O que ele faz
+
+- **Apontar e pedir.** Clique em qualquer coisa da página, arraste em volta, desenhe em cima ou troque um texto ali mesmo.
+- **Versões.** Toda mudança é uma versão nova. Compare duas lado a lado ou traga uma antiga de volta.
+- **Opções.** Peça três alternativas, veja cada uma em tamanho real e fique com uma.
+- **Perguntas.** O Claude pode perguntar algo na página, e você vê cada resposta aplicada antes de escolher.
+- **Arquivos.** Salve qualquer página como PDF ou imagem.
+
+A interface e os comandos existem em português e inglês. O Slate segue o idioma do sistema, e dá para trocar na Ajuda.
+
+## Instalar
+
+O Slate é feito para Linux. Há versões para Windows e macOS, mas são **experimentais**: ninguém conferiu numa máquina de
+verdade ainda, e nelas faltam foto, PDF e avisos do sistema.
+
+No Debian e no Ubuntu, instale o que a janela precisa:
+
+    sudo apt install libwebkit2gtk-4.1-0
+
+Depois pegue o executável na página de releases, ou compile com o [Rust](https://rustup.rs):
+
+    sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev
+    cargo build --release
+    install -D target/release/slate ~/.local/bin/slate
+
+Por fim:
+
+    slate instalar
+
+Isso põe o Slate no menu de aplicativos e ensina o Claude Code a usá-lo, em `~/.claude/skills/slate`.
+
+## Usar
+
+Peça ao Claude Code: "me mostra isso em HTML". Na janela, F1 abre a ajuda.
+
+    slate publicar pagina.html                         # Nova página
+    slate publicar pagina.html --id ID --base 1        # Nova versão
+    slate opcoes a.html b.html c.html --id ID --base 1     # Alternativas para escolher
+    slate esperar ID                                   # Termina quando alguém pede algo
+    slate salvar ID relatorio.pdf                      # PDF ou PNG
+    slate --help                                       # O resto
+
+As páginas ficam em `~/.local/share/slate`; mude com `SLATE_DIR`.
+
+## Desenvolver
+
+    cargo test                                     # Miolo
+    cargo build && python3 -m unittest discover -s tests    # Comandos, interface e a janela de verdade
+    cargo fmt && cargo clippy --all-targets
+    npx prettier@3 --write web
+
+Os testes em Python precisam de `python3-gi`, `gir1.2-gtk-3.0`, `gir1.2-webkit2-4.1`, uma sessão gráfica e, para a janela de
+verdade, `gnome-shell`. Com `SLATE_WEB=web`, o programa lê a interface da pasta em vez da cópia dele.
+
+[docs/ARQUITETURA.md](docs/ARQUITETURA.md) explica como as peças se encaixam e por quê. Para um idioma novo, traduza uma cópia
+de `textos/en.json` e ponha na lista de `src/texts.rs`.
+
+## Licença
+
+[MIT](LICENSE). A fonte DM Sans, em `fontes/`, usa a SIL Open Font License 1.1.

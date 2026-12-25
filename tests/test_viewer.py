@@ -786,6 +786,17 @@ class ViewerTest(unittest.TestCase):
         self.assertEqual(self.store.requests(page)[0]["pedido"], "Trocar o texto “Olá, mundo” por “Oi”")
         self.assertEqual(self.store.get(page)["live"], 1)
 
+    def test_memory_also_answers_in_english(self):
+        body = "<script>addEventListener('slate', ({detail}) => detail.save('times', (detail.read('times') ?? 0) + 1))</script>"
+        path = self.tmp / "m.html"
+        path.write_text(f"<!doctype html><html data-memory><title>Memory</title>{body}", "utf-8")
+        page = self.store.publish(path)[0]["id"]
+        self.open(page)
+        limit = time.monotonic() + 5
+        while time.monotonic() < limit and not self.store.memory(page):
+            self.pause(50)
+        self.assertEqual(self.store.memory(page)["valores"], {"times": 1})
+
     def test_page_with_memory_remembers_across_versions(self):
         body = (
             self.TOOLS
@@ -868,6 +879,25 @@ class ViewerTest(unittest.TestCase):
         self.open()
         self.js("shortcut('ajuda'); 1")
         self.assertTrue(self.js("document.getElementById('help').open"))
+
+    def test_language_changes_in_the_help_and_is_remembered(self):
+        page = self.publish("Loja", self.AREA)
+        self.open(page)
+        self.showing(page, 1)
+        self.assertEqual(self.js("document.documentElement.lang"), "pt")
+        self.click("#help-open")
+        self.assertEqual(self.text("#language [aria-pressed=true]"), "Português")
+        self.click("#language [value=en]")
+        self.until("document.documentElement.lang === 'en' && pages")
+        self.showing(page, 1)
+        self.assertEqual((self.text("#ask span"), self.text("#list h2")), ("Ask for a change", "Today"))
+        self.choose("#alvo", 90, 120)  # a página também: o que ela diz do elemento vem no idioma da pessoa
+        self.assertEqual(self.text("#wish-status"), "No session waiting")
+        self.assertEqual((self.store.root / ".idioma").read_text("utf-8"), "en")
+        self.click("#wish-cancel")
+        self.click("#language [value=pt]")
+        self.until("document.documentElement.lang === 'pt' && pages")
+        self.assertEqual(self.text("#ask span"), "Pedir mudança")
 
     def test_says_when_the_program_was_updated(self):
         self.open(self.publish("Loja"))

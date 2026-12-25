@@ -1,4 +1,5 @@
 /* Opções no lugar da página: uma por vez em tamanho real, e as miniaturas ao lado para trocar e comparar. */
+import { t } from './textos.js';
 import { $, make, move, calm } from './dom.js';
 import { act } from './api.js';
 import { toast, guard } from './notices.js';
@@ -30,9 +31,9 @@ const keep = guard(async event => {
     button.disabled = false;
   }
   await refresh();
-  toast('Opção ' + letter + ' virou a versão atual', {
+  toast(t('Opção {letter} virou a versão atual', { letter }), {
     page: page.id,
-    label: 'Desfazer',
+    label: t('Desfazer'),
     action: guard(async () => {
       await act(page.id, 'restaurar', { versao: page.live });
       await refresh();
@@ -41,7 +42,7 @@ const keep = guard(async event => {
 });
 
 function sheet(page, { key }) {
-  const frame = make('iframe', { title: 'Opção ' + key.toUpperCase() });
+  const frame = make('iframe', { title: t('Opção {name}', { name: key.toUpperCase() }) });
   frame.dataset.page = page.id;
   const box = make('div', { className: 'option' }, frame);
   box.dataset.key = key;
@@ -159,8 +160,8 @@ function open(page) {
       'aside',
       {},
       make('div', { className: 'thumbs' }, ...page.options.items.map(thumb)),
-      make('button', { className: 'act main', onclick: keep }, 'Ficar com esta'),
-      make('button', { className: 'act none', onclick: refuse }, 'Nenhuma serve'),
+      make('button', { className: 'act main', onclick: keep }, t('Ficar com esta')),
+      make('button', { className: 'act none', onclick: refuse }, t('Nenhuma serve')),
     ),
   );
   offer.hidden = false;
@@ -219,7 +220,7 @@ onRender(page => {
   const offer = page?.options,
     showing = offering(page);
   $('choices').hidden = !offer;
-  $('choices').textContent = showing ? 'Ver a página' : offer ? offer.items.length + ' opções' : '';
+  $('choices').textContent = showing ? t('Ver a página') : offer ? t('{n} opções', { n: offer.items.length }) : '';
   $('choices').setAttribute('aria-pressed', String(showing));
   if (showing) {
     open(page);
@@ -235,11 +236,11 @@ askAbout(() => {
   const all = items().map(name).join(', '),
     one = items().find(item => item.key === near);
   return refusing || !one
-    ? { nome: 'As opções', contexto: 'Vendo as opções ' + all, apontavel: false }
+    ? { nome: t('As opções'), contexto: t('Vendo as opções {all}', { all }), apontavel: false }
     : {
-        nome: 'Opção ' + name(one),
-        botao: 'Ajustar esta',
-        contexto: 'Vendo a opção ' + name(one) + ', entre ' + all,
+        nome: t('Opção {name}', { name: name(one) }),
+        botao: t('Ajustar esta'),
+        contexto: t('Vendo a opção {name}, entre {all}', { name: name(one), all }),
         opcao: near,
         apontavel: true,
       };

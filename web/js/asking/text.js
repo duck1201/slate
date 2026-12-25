@@ -1,4 +1,5 @@
 /* Trocar um texto direto na tela. Quando o código não deixa com segurança, vira pedido. */
+import { t } from '../textos.js';
 import { $ } from '../dom.js';
 import { act } from '../api.js';
 import { toast, guard } from '../notices.js';
@@ -18,7 +19,7 @@ function editText() {
   editing = { id: currentId(), wish };
   shown('slot').focus();
   tellPage({ tipo: 'editar', seletores });
-  toast('Enter salva, Esc desiste');
+  toast(t('Enter salva, Esc desiste'));
 }
 
 const save = guard(async (antes, depois) => {
@@ -27,9 +28,9 @@ const save = guard(async (antes, depois) => {
   try {
     const page = await act(id, 'texto', { numero: wish.versao, antes, depois });
     await refresh();
-    toast('Texto trocado', {
+    toast(t('Texto trocado'), {
       page: id,
-      label: 'Desfazer',
+      label: t('Desfazer'),
       action: guard(async () => {
         await act(id, 'restaurar', { versao: page.live - 1 });
         await refresh();
@@ -39,9 +40,12 @@ const save = guard(async (antes, depois) => {
     reload(); // a tela volta a mostrar o que está publicado
     if (error.status !== UNSAFE) throw error;
     const clean = text => text.trim().replace(/\s+/g, ' ');
-    addDraft(id, { ...wish, pedido: 'Trocar o texto “' + clean(antes) + '” por “' + clean(depois) + '”' });
+    addDraft(id, {
+      ...wish,
+      pedido: t('Trocar o texto “{before}” por “{after}”', { before: clean(antes), after: clean(depois) }),
+    });
     await sendDrafts();
-    toast('Esse texto é montado por código. Virou pedido');
+    toast(t('Esse texto é montado por código. Virou pedido'));
   }
 });
 

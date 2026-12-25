@@ -144,10 +144,11 @@
     "help_requests": "mostra os pedidos abertos",
     "help_done": "marca pedidos como feitos sem publicar",
     "help_memory": "mostra o que a pessoa marcou ou digitou numa página com memória",
-    "help_install": "põe o Slate no menu de aplicativos",
+    "help_install": "põe o Slate no menu de aplicativos e ensina o Claude Code a usar",
     "help_serve": "só o servidor, sem janela",
     "help_window": "roda a janela em primeiro plano",
     "help_notify": "não troca a página de uma janela já aberta",
-    "help_covers": "desenha também as imagens pequenas da lista"
+    "help_covers": "desenha também as imagens pequenas da lista",
+    "unknown_language": "idioma desconhecido"
   }
 }

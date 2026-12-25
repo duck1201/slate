@@ -1,6 +1,8 @@
 /* Atalhos. A janela chama shortcut() direto, para valerem mesmo com o foco dentro da página. */
+import { t, language } from './textos.js';
 import { $ } from './dom.js';
 import { host } from './host.js';
+import { post } from './api.js';
 import { toast, guard } from './notices.js';
 import { state } from './state.js';
 import { closeMenu } from './menus.js';
@@ -44,7 +46,7 @@ export function shortcut(name) {
 export function setOnly(on) {
   if (on === document.body.classList.contains('only')) return;
   document.body.classList.toggle('only', on);
-  if (on) toast('F11 ou Esc para sair da tela cheia');
+  if (on) toast(t('F11 ou Esc para sair da tela cheia'));
 }
 
 addEventListener('keydown', event => {
@@ -64,6 +66,13 @@ addEventListener('keydown', event => {
   shortcut(name);
 });
 document.addEventListener('fullscreenchange', () => setOnly(Boolean(document.fullscreenElement)));
+for (const button of $('language').children) button.setAttribute('aria-pressed', String(button.value === language));
+$('language').onclick = guard(async event => {
+  const idioma = event.target.value;
+  if (!idioma || idioma === language) return;
+  await post('idioma', { idioma });
+  location.reload();
+});
 $('help-close').onclick = () => help.close();
 help.onclick = event => {
   if (event.target === help) help.close();

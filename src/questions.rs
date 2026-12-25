@@ -108,7 +108,6 @@ impl Questions {
                 .cloned()
                 .ok_or_else(|| Error::new(tr!("unknown_answer")))?,
         };
-        self.shelf.write(&page)?;
         let notice = Wish {
             tipo: Some("resposta".to_owned()),
             pedido: chosen.text,
@@ -116,6 +115,8 @@ impl Questions {
             css: Some(chosen.css),
             ..Wish::default()
         };
-        self.requests.tell(id, page.live, notice)
+        // primeiro a resposta: uma queda no meio pode repetir a pergunta, mas nunca perder o que a pessoa disse
+        self.requests.tell(id, page.live, notice)?;
+        self.shelf.write(&page)
     }
 }

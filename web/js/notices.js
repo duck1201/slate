@@ -1,4 +1,5 @@
 /* Avisos na barra e erros em linguagem de gente. */
+import { t } from './textos.js';
 import { $, capital } from './dom.js';
 
 let timer, owner;
@@ -38,11 +39,11 @@ export function toast(text, { label, action, page, hold = false, bad = false } =
 /* o que aconteceu e o que fazer. O detalhe técnico fica no console */
 function explain(error) {
   console.error(error);
-  if (error.status === 409) return 'A página mudou enquanto isso. Veja a versão atual e tente de novo';
+  if (error.status === 409) return t('A página mudou enquanto isso. Veja a versão atual e tente de novo');
   if (error.status) return capital(error.message);
   return error instanceof TypeError && /load|fetch|network/i.test(error.message)
-    ? 'O Slate não respondeu. Feche e abra a janela'
-    : 'Algo deu errado aqui. Recarregue com Ctrl+R';
+    ? t('O Slate não respondeu. Feche e abra a janela')
+    : t('Algo deu errado aqui. Recarregue com Ctrl+R');
 }
 
 export const guard =

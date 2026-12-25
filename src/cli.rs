@@ -1,7 +1,7 @@
 //! Comandos do terminal. Cada um tem o nome em inglês e em português, e as opções também.
 
 use crate::covers::Covers;
-use crate::desktop::install;
+use crate::desktop::{install, install_skill};
 use crate::disk::to_json;
 use crate::error::{Error, Result};
 use crate::export::{Look, export_file};
@@ -12,7 +12,8 @@ use crate::requests::State;
 use crate::server::{Extras, Server};
 use crate::session::wait_requests;
 use crate::shelf::Page;
-use crate::store::Store;
+use crate::store::{Store, chosen_language};
+use crate::texts::settle;
 use crate::tr;
 use crate::window::{draw, open_window, run_window};
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
@@ -278,6 +279,7 @@ fn ask(store: &Store, given: &ArgMatches, id: &str) -> Result<()> {
 }
 
 pub fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<()> {
+    settle(chosen_language());
     let matches = parser().get_matches_from(arguments);
     let (name, given) = matches.subcommand().expect("comando");
     let store = Store::open()?;
@@ -383,7 +385,15 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<()> {
             println!("{}", tr!("out_done", numbers = joined(&solved)));
         }
         "memory" => println!("{}", to_json(&store.notes.memory(id)?)),
-        "install" => println!("{}", tr!("out_installed", path = install()?.display())),
+        "install" => {
+            if cfg!(target_os = "linux") {
+                println!("{}", tr!("out_installed", path = install()?.display()));
+            }
+            println!(
+                "{}",
+                tr!("out_installed", path = install_skill()?.display())
+            );
+        }
         "serve" => {
             let covers = if given.get_flag("covers") {
                 Some(Covers::drawn(&store)?.start())

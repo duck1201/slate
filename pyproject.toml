@@ -1,7 +1,7 @@
 [project]
-name = "slate"
-version = "1.0.0"
-description = "Páginas HTML locais, com versões, numa janela própria"
+name = "slate-tests"
+version = "2.0.0"
+description = "Testes do Slate"
 requires-python = ">=3.11"
 
 [tool.ruff]

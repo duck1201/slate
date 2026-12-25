@@ -16,7 +16,6 @@ mod single;
 mod state;
 
 use crate::covers::Covers;
-use crate::desktop::{downloads_folder, free_name};
 use crate::disk::{remove, token};
 use crate::error::{Error, Result};
 use crate::server::{Extras, Running, Server, WindowLink};
@@ -44,12 +43,16 @@ pub enum Message {
     /// Um recado da interface ou de outro processo, e onde deixar a resposta.
     Told(Value, Sender<Value>),
     /// Atalho apertado com o foco em qualquer lugar da janela.
+    #[cfg(target_os = "linux")]
     Shortcut(&'static str),
-    /// A pessoa clicou no aviso do sistema sobre esta página.
-    Clicked(String),
+    /// A pessoa clicou no aviso do sistema sobre esta página. Vem com a senha que deixa a janela ir para a frente.
+    Clicked(String, String),
     /// O sistema pôs ou tirou a janela da tela cheia.
+    #[cfg(target_os = "linux")]
     Full(bool),
+    #[cfg(target_os = "linux")]
     ToggleFull,
+    #[cfg(target_os = "linux")]
     Close,
 }
 
@@ -75,7 +78,10 @@ pub fn run_window(store: &Store, id: &str, quiet: bool) -> Result<()> {
         return if quiet {
             Ok(())
         } else {
-            single::call(store, &json!({ "tipo": "trazer", "id": id }))
+            single::call(
+                store,
+                &json!({ "tipo": "trazer", "id": id, "senha": activation_token() }),
+            )
         };
     };
     system::prepare();
@@ -114,6 +120,11 @@ pub fn run_window(store: &Store, id: &str, quiet: bool) -> Result<()> {
         Some(id) => Err(crate::session::start_again(["janela".into(), id.into()])),
         None => Ok(()),
     }
+}
+
+/// O que o menu de aplicativos entrega a quem ele abre: sem isto o Wayland não deixa a janela vir para a frente.
+fn activation_token() -> String {
+    std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default()
 }
 
 fn serve(store: &Store, state: &State, key: &str, messenger: Messenger) -> Result<Running> {
@@ -184,26 +195,7 @@ impl Slate {
             .with_url(url)
             .with_incognito(true)
             .with_background_color((13, 13, 13, 255))
-            .with_devtools(true)
-            .with_download_started_handler(|address, path| {
-                let named = path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned());
-                let last = address
-                    .split(['?', '#'])
-                    .next()
-                    .and_then(|url| url.rsplit('/').next())
-                    .unwrap_or_default();
-                let name = named
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or_else(|| last.to_owned());
-                *path = free_name(downloads_folder().join(if name.is_empty() {
-                    "download"
-                } else {
-                    &name
-                }));
-                true
-            });
+            .with_devtools(true);
         let view = system::attach(builder, &window, messenger, &server.url)
             .map_err(|error| failed(&error))?;
         window.set_visible(true);
@@ -233,10 +225,14 @@ impl Slate {
     fn hear(&mut self, message: Message) -> bool {
         match message {
             Message::Told(data, reply) => return self.told(&data, reply),
+            #[cfg(target_os = "linux")]
             Message::Shortcut(name) => self.call("shortcut", &[json!(name)]),
-            Message::Clicked(id) => self.bring(&id),
+            Message::Clicked(id, token) => self.bring(&id, &token),
+            #[cfg(target_os = "linux")]
             Message::Full(full) => self.set_full(full),
+            #[cfg(target_os = "linux")]
             Message::ToggleFull => self.toggle_full(),
+            #[cfg(target_os = "linux")]
             Message::Close => return false,
         }
         true
@@ -271,7 +267,7 @@ impl Slate {
                 self.reopen = Some(text("id"));
                 stay = false;
             }
-            "trazer" => self.bring(&text("id")),
+            "trazer" => self.bring(&text("id"), &text("senha")),
             "lista" => self.state.lista = data["aberta"] == true,
             "arrastar" => drop(self.window.drag_window()),
             "minimizar" => self.window.set_minimized(true),
@@ -285,12 +281,12 @@ impl Slate {
     }
 
     /// Recarregar apagaria pedidos ainda não enviados: a página só é trocada.
-    fn bring(&self, id: &str) {
+    fn bring(&self, id: &str, token: &str) {
         if !id.is_empty() {
             self.call("visit", &[json!(id)]);
         }
         self.window.set_minimized(false);
-        system::present(&self.window);
+        system::present(&self.window, token);
     }
 
     fn toggle_full(&mut self) {
@@ -350,6 +346,8 @@ pub fn open_window(store: &Store, id: &str, quiet: bool) -> Result<()> {
         .stderr(log);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut child, 0);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut child, 0x0800_0000); // sem janela de terminal
     child.spawn()?;
     Ok(())
 }

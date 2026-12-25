@@ -1,4 +1,4 @@
-/* Memória: a página pede com <html data-memoria>. Campos são lembrados sozinhos; o resto, por window.slate. */
+/* Memória: a página pede com <html data-memory> (ou data-memoria). Campos são lembrados sozinhos; o resto, por window.slate. */
 import { say, on } from './talk.js';
 import { fieldState, fill, FIELD_EVENTS } from './fields.js';
 
@@ -24,20 +24,19 @@ function recall(data) {
   fill(known);
   Object.assign(values, data?.valores);
   recalled = true;
-  window.slate = Object.freeze({
-    ler: key => structuredClone(values[key]),
-    guardar(key, value) {
-      values[key] = structuredClone(value);
-      save();
-    },
-  });
+  const read = key => structuredClone(values[key]);
+  const keep = (key, value) => {
+    values[key] = structuredClone(value);
+    save();
+  };
+  window.slate = Object.freeze({ read, save: keep, ler: read, guardar: keep });
   busy = false;
   dispatchEvent(new CustomEvent('slate', { detail: window.slate }));
 }
 
 /* resolve quando a página já está com tudo que lembrava */
 export const remembered = new Promise(resolve => {
-  if (!document.documentElement.hasAttribute('data-memoria')) return resolve();
+  if (!document.documentElement.matches('[data-memory], [data-memoria]')) return resolve();
   const done = data => {
     recall(data);
     resolve();

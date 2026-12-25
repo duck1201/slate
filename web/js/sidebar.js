@@ -1,4 +1,5 @@
 /* A lista de páginas, a busca e a lixeira. */
+import { t } from './textos.js';
 import { $, make, icon, plain, move, narrow } from './dom.js';
 import { age } from './time.js';
 import { host } from './host.js';
@@ -31,7 +32,7 @@ function picture(page) {
 }
 /* a cara da página e, no canto, se há sessão esperando por ela */
 function cover(page) {
-  const box = make('div', { className: 'cover', title: page.ouvindo ? 'Sessão esperando' : '' });
+  const box = make('div', { className: 'cover', title: page.ouvindo ? t('Sessão esperando') : '' });
   box.append(page.capa ? picture(page) : icon('page'));
   if (page.ouvindo) box.append(make('i', { className: 'live' }));
   return box;
@@ -39,9 +40,11 @@ function cover(page) {
 const openOf = page => asked(page).filter(item => item.estado !== 'feito').length;
 /* o que pede a atenção da pessoa: a pergunta, senão quantos pedidos ainda estão abertos */
 function signal(page) {
-  if (page.question) return make('b', { className: 'asks' }, 'Pergunta');
+  if (page.question) return make('b', { className: 'asks' }, t('Pergunta'));
   const open = openOf(page);
-  return open ? make('b', { title: open > 1 ? open + ' pedidos abertos' : '1 pedido aberto' }, String(open)) : '';
+  return open
+    ? make('b', { title: open > 1 ? t('{n} pedidos abertos', { n: open }) : t('1 pedido aberto') }, String(open))
+    : '';
 }
 
 const row = page => {
@@ -68,7 +71,7 @@ const row = page => {
     { className: 'icon', onclick: event => openMenu(more, pageMenu(page, more), event) },
     icon('more'),
   );
-  more.setAttribute('aria-label', 'Ações de ' + page.title);
+  more.setAttribute('aria-label', t('Ações de {title}', { title: page.title }));
   more.setAttribute('aria-haspopup', 'menu');
   return make(
     'li',
@@ -165,13 +168,13 @@ function draw() {
             draw();
           },
         },
-        'Mostrar mais ' + (found.length - visible.length),
+        t('Mostrar mais {n}', { n: found.length - visible.length }),
       ),
     );
   $('list').hidden = !found.length;
   settle(before);
   $('none').hidden = !state.pages.length || found.length > 0;
-  $('none').textContent = 'Nada com “' + query + '”.';
+  $('none').textContent = t('Nada com “{query}”.', { query });
   if (focused) [...$('list').querySelectorAll('a')].find(link => link.getAttribute('href') === focused)?.focus();
 }
 
@@ -241,16 +244,16 @@ $('trash').onclick = guard(async event => {
             await act(page.id, 'recuperar');
             seen.set(page.id, page.live);
             await visit(page.id);
-            toast('Página recuperada');
+            toast(t('Página recuperada'));
           }),
         },
-        'Recuperar',
+        t('Recuperar'),
       ),
     ),
   );
   openMenu(
     $('trash'),
-    [rows.length ? make('ul', {}, ...rows) : make('p', { className: 'nothing' }, 'A lixeira está vazia')],
+    [rows.length ? make('ul', {}, ...rows) : make('p', { className: 'nothing' }, t('A lixeira está vazia'))],
     event,
     true,
   );

@@ -1,19 +1,20 @@
 /* Um elemento contado para quem vai mexer no código dele. */
+import { t } from './textos.js';
 import { path, textOf } from './dom.js';
 import { isPlace, nodeOf } from './places.js';
 
 const MAX_HTML = 1500;
 const KINDS = [
-  ['button, [role=button], input[type=submit], input[type=button]', 'Botão'],
-  ['a[href]', 'Link'],
-  ['h1, h2, h3, h4, h5, h6', 'Título'],
-  ['img, svg, picture, canvas, video', 'Imagem'],
-  ['input, textarea, select', 'Campo'],
-  ['table', 'Tabela'],
-  ['ul, ol', 'Lista'],
-  ['nav', 'Menu'],
-  ['header', 'Cabeçalho'],
-  ['footer', 'Rodapé'],
+  ['button, [role=button], input[type=submit], input[type=button]', t('Botão')],
+  ['a[href]', t('Link')],
+  ['h1, h2, h3, h4, h5, h6', t('Título')],
+  ['img, svg, picture, canvas, video', t('Imagem')],
+  ['input, textarea, select', t('Campo')],
+  ['table', t('Tabela')],
+  ['ul, ol', t('Lista')],
+  ['nav', t('Menu')],
+  ['header', t('Cabeçalho')],
+  ['footer', t('Rodapé')],
 ];
 const BLOCKS = 'div, section, article, button, input, svg, img, p, li';
 const HEADINGS = 'h1, h2, h3, h4';
@@ -25,7 +26,7 @@ export function kindOf(element) {
   if (isPlace(element)) return element.kind;
   const known = KINDS.find(([selector]) => element.matches(selector));
   if (known) return known[1];
-  return textOf(element) && !element.querySelector(BLOCKS) ? 'Texto' : 'Área';
+  return textOf(element) && !element.querySelector(BLOCKS) ? t('Texto') : t('Área');
 }
 export function nameOf(element) {
   if (isPlace(element)) return element.words.name;
@@ -77,7 +78,7 @@ function looks(element) {
 function measure(element) {
   const box = element.getBoundingClientRect(),
     [width, height, x, y] = [box.width, box.height, box.left + scrollX, box.top + scrollY].map(Math.round);
-  return width + '×' + height + ' em x ' + x + ', y ' + y;
+  return t('{width}×{height} em x {x}, y {y}', { width, height, x, y });
 }
 export function describe(item) {
   const element = nodeOf(item),
@@ -123,11 +124,11 @@ export function context(item) {
     )
     .at(-1);
   return [
-    open && 'aba aberta: ' + open,
-    pressed && 'ligado: ' + pressed,
-    above && 'abaixo do título “' + textOf(above).slice(0, 60) + '”',
-    'tela ' + innerWidth + '×' + innerHeight,
-    scrollY > 0 && 'rolada ' + Math.round(scrollY) + 'px',
+    open && t('aba aberta: {open}', { open }),
+    pressed && t('ligado: {pressed}', { pressed }),
+    above && t('abaixo do título “{title}”', { title: textOf(above).slice(0, 60) }),
+    t('tela {width}×{height}', { width: innerWidth, height: innerHeight }),
+    scrollY > 0 && t('rolada {y}px', { y: Math.round(scrollY) }),
   ]
     .filter(Boolean)
     .join('; ');

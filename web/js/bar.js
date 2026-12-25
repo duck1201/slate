@@ -1,4 +1,5 @@
 /* A barra de cima: título, menu de ações e, na janela do Slate, os botões e o arrasto dela. */
+import { t } from './textos.js';
 import { $, make, icon } from './dom.js';
 import { host } from './host.js';
 import { current, onRender } from './state.js';
@@ -7,9 +8,9 @@ import { pageMenu } from './actions.js';
 import { shortcut } from './shortcuts.js';
 
 const CONTROLS = {
-  minimize: ['minimizar', 'Minimizar'],
-  maximize: ['maximizar', 'Maximizar'],
-  close: ['fechar', 'Fechar'],
+  minimize: ['minimizar', t('Minimizar')],
+  maximize: ['maximizar', t('Maximizar')],
+  close: ['fechar', t('Fechar')],
 };
 
 onRender(page => {
@@ -27,9 +28,9 @@ $('more').onclick = event =>
   openMenu(
     $('more'),
     [
-      menuItem('Recarregar', () => shortcut('recarregar'), false, 'Ctrl R'),
-      menuItem('Tela cheia', () => shortcut('cheia'), false, 'F11'),
-      menuItem('Ajuda e atalhos', () => shortcut('ajuda'), false, 'F1'),
+      menuItem(t('Recarregar'), () => shortcut('recarregar'), false, 'Ctrl R'),
+      menuItem(t('Tela cheia'), () => shortcut('cheia'), false, 'F11'),
+      menuItem(t('Ajuda e atalhos'), () => shortcut('ajuda'), false, 'F1'),
       ...pageMenu(current(), $('more')),
     ],
     event,

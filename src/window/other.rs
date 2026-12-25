@@ -1,7 +1,7 @@
 //! Windows e Mac, por enquanto só com o essencial: sem foto do que está na tela, sem capas e sem avisos do sistema.
 
 use super::{Message, Messenger};
-use crate::desktop::open_with_system;
+use crate::desktop::{downloads_folder, free_name, open_with_system};
 use crate::error::{Error, Result};
 use crate::export::Look;
 use crate::store::Store;
@@ -28,6 +28,25 @@ pub fn attach(
 ) -> wry::Result<WebView> {
     let home = home.to_owned();
     builder
+        .with_download_started_handler(|address, path| {
+            let named = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned());
+            let last = address
+                .split(['?', '#'])
+                .next()
+                .and_then(|url| url.rsplit('/').next())
+                .unwrap_or_default();
+            let name = named
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| last.to_owned());
+            *path = free_name(downloads_folder().join(if name.is_empty() {
+                "download"
+            } else {
+                &name
+            }));
+            true
+        })
         .with_navigation_handler(move |url| {
             ["about:", "blob:", "data:", &home]
                 .iter()
@@ -52,7 +71,7 @@ pub fn size(window: &Window) -> (u32, u32) {
         .into()
 }
 
-pub fn present(window: &Window) {
+pub fn present(window: &Window, _: &str) {
     window.set_focus();
 }
 
@@ -66,7 +85,7 @@ pub struct Notifier;
 
 impl Notifier {
     pub fn new(_: Messenger) -> Self {
-        let _: fn(String) -> Message = Message::Clicked;
+        let _: fn(String, String) -> Message = Message::Clicked;
         Self
     }
     pub fn show(&mut self, _: &str, _: &str, _: &str) {}

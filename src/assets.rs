@@ -10,6 +10,11 @@ static WEB: Dir = include_dir!("$CARGO_MANIFEST_DIR/web");
 pub static FONT: &[u8] = include_bytes!("../fontes/DMSans.woff2");
 pub static ICON: &str = include_str!("../icones/slate.svg");
 
+pub const SKILL: [(&str, &str); 2] = [
+    ("SKILL.md", include_str!("../skill/SKILL.md")),
+    ("advanced.md", include_str!("../skill/advanced.md")),
+];
+
 pub fn web(name: &str) -> Option<Cow<'static, [u8]>> {
     if name
         .split('/')

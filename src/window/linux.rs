@@ -1,7 +1,7 @@
 //! O que só o GTK e o WebKitGTK sabem, com as manhas dos dois.
 
 use super::{Message, Messenger};
-use crate::desktop::open_with_system;
+use crate::desktop::{downloads_folder, free_name, open_with_system};
 use crate::disk::token;
 use crate::error::{Error, Result};
 use crate::export::Look;
@@ -24,10 +24,10 @@ use std::time::Duration;
 use tao::platform::unix::WindowExtUnix;
 use tao::window::Window;
 use webkit2gtk::{
-    HardwareAccelerationPolicy, InputMethodContextExt, LoadEvent, NavigationPolicyDecision,
-    NavigationPolicyDecisionExt, PolicyDecisionExt, PolicyDecisionType, PrintOperation,
-    PrintOperationExt, SettingsExt, SnapshotOptions, SnapshotRegion, URIRequestExt, WebContext,
-    WebViewExt,
+    DownloadExt, HardwareAccelerationPolicy, InputMethodContextExt, LoadEvent,
+    NavigationPolicyDecision, NavigationPolicyDecisionExt, PolicyDecisionExt, PolicyDecisionType,
+    PrintOperation, PrintOperationExt, SettingsExt, SnapshotOptions, SnapshotRegion, URIRequestExt,
+    WebContext, WebContextExt, WebViewExt,
 };
 use wry::{WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
@@ -107,6 +107,7 @@ pub fn attach(
     }
     unlock_frame_rate(&native);
     guard_links(&native, home.to_owned());
+    keep_downloads(&native);
     listen_keys(gtk_window, messenger.clone());
     let (title, tell) = (gtk_window.clone(), messenger.clone());
     native.connect_title_notify(move |view| {
@@ -220,10 +221,34 @@ pub fn size(window: &Window) -> (u32, u32) {
     (wide.unsigned_abs(), tall.unsigned_abs())
 }
 
-pub fn present(window: &Window) {
-    window
-        .gtk_window()
-        .present_with_time((glib::monotonic_time() / 1000) as u32);
+/// No Wayland, só quem traz a senha de um gesto da pessoa pode ir para a frente. Sem ela o sistema só avisa.
+pub fn present(window: &Window, token: &str) {
+    let (window, now) = (window.gtk_window(), (glib::monotonic_time() / 1000) as u32);
+    match window.window().filter(|_| !token.is_empty()) {
+        Some(surface) => {
+            surface.set_startup_id(token);
+            surface.focus(now);
+        }
+        None => window.present_with_time(now),
+    }
+}
+
+/// O wry entrega o destino como caminho, e o WebKitGTK 4.1 espera um endereço: o arquivo se perderia.
+fn keep_downloads(view: &webkit2gtk::WebView) {
+    let Some(context) = view.context() else {
+        return;
+    };
+    context.connect_download_started(|_, download| {
+        download.connect_decide_destination(|download, suggested| {
+            let name = Path::new(suggested)
+                .file_name()
+                .filter(|name| !name.is_empty());
+            let name = name.unwrap_or("download".as_ref());
+            let target = free_name(downloads_folder().join(name));
+            download.set_destination(&gio::File::for_path(target).uri());
+            true
+        });
+    });
 }
 
 // foto do que a pessoa está vendo, para ir junto com o pedido
@@ -368,18 +393,29 @@ impl Notifier {
     fn connect(&self) -> std::result::Result<DBusConnection, glib::Error> {
         let bus = bus_get_sync(BusType::Session, Cancellable::NONE)?;
         let (shown, messenger) = (self.shown.clone(), self.messenger.clone());
+        let token = RefCell::new(String::new());
         #[allow(deprecated)]
         bus.signal_subscribe(
             Some(SERVICE),
             Some(SERVICE),
-            Some("ActionInvoked"),
+            None,
             Some(PATH),
             None,
             DBusSignalFlags::NONE,
-            move |_, _, _, _, _, values| {
+            move |_, _, _, _, signal, values| {
                 let (number, id) = shown.borrow().clone();
-                if values.child_value(0).get::<u32>() == Some(number) {
-                    let _ = messenger.send_event(Message::Clicked(id));
+                if values.child_value(0).get::<u32>() != Some(number) {
+                    return;
+                }
+                match signal {
+                    // chega logo antes do clique, e é o que deixa a janela vir para a frente
+                    "ActivationToken" => {
+                        *token.borrow_mut() = values.child_value(1).get().unwrap_or_default();
+                    }
+                    "ActionInvoked" => {
+                        let _ = messenger.send_event(Message::Clicked(id, token.take()));
+                    }
+                    _ => {}
                 }
             },
         );

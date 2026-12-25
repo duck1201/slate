@@ -85,7 +85,8 @@ function see() {
   over = event.target;
   clearTimeout(settling);
   settling = setTimeout(() => {
-    if (waiting) over = null; // há movimento mais novo por ver: a espera recomeça nele
+    if (waiting)
+      over = null; // há movimento mais novo por ver: a espera recomeça nele
     else rest(picking ? subjectAt(last) : null);
   }, SETTLE);
   if (hovered && performance.now() - (leftAt ||= performance.now()) > LINGER) outline(chosen, (hovered = null));

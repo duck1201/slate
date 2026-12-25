@@ -1,4 +1,5 @@
 /* O que muda por fora: outra sessão publica, o programa é atualizado, a ligação cai. */
+import { t } from './textos.js';
 import { shorten } from './dom.js';
 import { host } from './host.js';
 import { read } from './api.js';
@@ -47,17 +48,18 @@ function tell(page, inside, outside, options) {
 }
 function announceVersion(page, before) {
   const solved = asked(page).filter(item => item.feito_em === page.live).length;
-  const done = solved > 1 ? solved + ' pedidos feitos' : solved ? '1 pedido feito' : '';
-  const outside = (done || 'Atualizada') + (done ? ' na v' : ' para a v') + page.live;
+  const live = page.live,
+    done = solved > 1 ? t('{n} pedidos feitos', { n: solved }) : solved ? t('1 pedido feito') : '';
+  const outside = done ? t('{done} na v{live}', { done, live }) : t('Atualizada para a v{live}', { live });
   if (state.pinned === null)
-    tell(page, 'Atualizada para a v' + page.live + (done && ', ' + done), outside, {
-      label: 'Ver a anterior',
+    tell(page, t('Atualizada para a v{live}', { live }) + (done && ', ' + done), outside, {
+      label: t('Ver a anterior'),
       action: () => pin(before),
       page: page.id,
     });
   else
-    tell(page, 'Saiu a v' + page.live + ' desta página', outside, {
-      label: 'Ver',
+    tell(page, t('Saiu a v{live} desta página', { live }), outside, {
+      label: t('Ver'),
       action: () => pin(page.live),
       page: page.id,
     });
@@ -71,8 +73,10 @@ function announceOther(first) {
   if (first || !fresh || document.body.classList.contains('asking')) return;
   const isNew = fresh.live === 1,
     name = shorten(fresh.title, 40);
-  tell(fresh, isNew ? 'Página nova: ' + name : name + ' mudou', isNew ? 'Página nova' : 'Mudou para a v' + fresh.live, {
-    label: 'Abrir',
+  const inside = isNew ? t('Página nova: {name}', { name }) : t('{name} mudou', { name }),
+    outside = isNew ? t('Página nova') : t('Mudou para a v{live}', { live: fresh.live });
+  tell(fresh, inside, outside, {
+    label: t('Abrir'),
     action: guard(() => visit(fresh.id)),
   });
 }
@@ -87,21 +91,21 @@ export function listen() {
     timer = undefined;
     if (lost) {
       hideToast();
-      toast('Ligação refeita');
+      toast(t('Ligação refeita'));
     }
     lost = false;
   };
   feed.onerror = () => {
     timer ??= setTimeout(() => {
       lost = true;
-      toast('Sem ligação com o Slate. Tentando de novo', { bad: true, hold: true });
+      toast(t('Sem ligação com o Slate. Tentando de novo'), { bad: true, hold: true });
     }, 2500);
   };
   /* sem isto a pessoa usa a versão velha sem saber */
   feed.addEventListener('programa', () =>
-    toast('O Slate foi atualizado', {
+    toast(t('O Slate foi atualizado'), {
       hold: true,
-      ...(host.canReopen && { label: 'Reabrir', action: () => host.reopen(currentId()) }),
+      ...(host.canReopen && { label: t('Reabrir'), action: () => host.reopen(currentId()) }),
     }),
   );
 }

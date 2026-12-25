@@ -7,6 +7,7 @@ import './picker.js';
 import './editing.js';
 import './keys.js';
 import './question.js';
+import './downloads.js';
 
 on('estado?', () => say({ tipo: 'estado', ...scrollState(), campos: fieldState() }));
 on('restaurar', data => {

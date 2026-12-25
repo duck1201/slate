@@ -7,15 +7,15 @@ publicada) fica atrás de um adaptador, e só ele sabe as manhas.
 
 | Pasta | O que tem |
 | --- | --- |
-| `slate.py` | Porta de entrada do terminal e dos testes |
-| `app/` | O miolo, em Python |
-| `app/window/` | A janela GTK |
+| `src/` | O programa, em Rust |
+| `src/window/` | A janela. `linux.rs` guarda as manhas do GTK e do WebKit; `other.rs`, o mínimo para Windows e Mac |
+| `textos/` | Um arquivo por idioma |
 | `web/js/` | A interface, em módulos |
 | `web/css/` | O estilo, um arquivo por parte da tela |
 | `web/ponte/` | Os módulos que entram em cada página servida à janela |
 | `icones/` | O ícone do programa |
 | `skill/` | O que ensina o Claude Code a usar o Slate |
-| `tests/` | Acervo e servidor, interface no WebKit, janela de verdade |
+| `tests/` | Comandos e servidor, interface no WebKit, janela de verdade. `slate.py` é o programa visto pelos testes |
 
 ## Miolo
 
@@ -23,16 +23,19 @@ publicada) fica atrás de um adaptador, e só ele sabe as manhas.
 pendurado numa página. `questions` guarda a pergunta da
 sessão. `covers` faz as capas da lista e as miniaturas das opções, num processo à parte. `publishing` cria versões. `store` é a fachada que servidor, janela e comandos enxergam.
 
-- **Comando novo:** uma função com `@command` em `cli.py`.
-- **Ação nova da janela:** um método em `server.Actions`.
-- **Formato novo de arquivo:** uma classe em `exporting.EXPORTERS`.
-- **Jeito novo de achar um elemento no código:** uma função em `report.FINDERS`.
+- **Comando novo:** uma linha em `cli::parser` e um caso em `cli::run`.
+- **Ação nova da janela:** um caso em `server::Inside::act`.
+- **Jeito novo de achar um elemento no código:** uma função em `report::FINDERS`.
+- **Texto novo:** no programa, um nome em `textos/*.json` e `tr!("nome")`. Na tela, `t('Texto em português')` no
+  JavaScript ou `{{Texto}}` no HTML, e a tradução em `textos/en.json`. Um teste acusa o que faltar ou sobrar.
+
+O executável leva dentro a interface, a fonte, os textos e a skill.
 
 ## Interface
 
 `state.js` guarda o que está aberto. Quem desenha algo se inscreve com `onRender`; quem muda algo chama
 `render()`, sem saber quem vai redesenhar. `frames.js` é o único que fala com as páginas: os outros registram
-`onMessage`. `host.js` tem dois adaptadores com os mesmos métodos, a janela GTK e o navegador.
+`onMessage`. `host.js` tem dois adaptadores com os mesmos métodos, a janela do Slate e o navegador.
 `porta.js` lista tudo que a janela e os testes podem chamar por fora.
 
 ## Segurança
@@ -41,6 +44,8 @@ sessão. `covers` faz as capas da lista e as miniaturas das opções, num proces
 - Ações exigem o cabeçalho `X-Slate`, que outra origem não consegue mandar, e o endereço certo em `Host`.
 - O pedido é escrito e enviado pela janela. Uma página não consegue pedir nada sozinha.
 - O que vem da página chega à sessão marcado como dado, não como instrução.
+- A interface fala com a janela por `/api/janela`, com uma chave sorteada a cada abertura. Um navegador comum que abra o mesmo
+  endereço não a recebe, e as páginas também não. A segunda chamada do programa lê a chave em `.janela.porta`.
 
 ## Decisões que custaram caro
 
@@ -52,11 +57,11 @@ sessão. `covers` faz as capas da lista e as miniaturas das opções, num proces
   meio derruba o processo de rede do WebKit: é a CVE-2025-12105 da libsoup, sem correção no Debian 13 (3.6.5-3). Antes
   disso, trocar de página depressa derrubava umas seis vezes por minuto.
 - **Páginas vivas pesam:** na tela, só a que a pessoa vê e as opções que ela já abriu. Miniatura e capa são imagens.
-- **Coleta de lixo:** só na thread principal (`toolkit.collect_on_main_loop`). Numa thread do servidor ela pode
-  destruir um objeto do WebKit e abortar o programa.
-- **60 quadros:** o WebKit limita a página; `toolkit.unlock_frame_rate` solta.
+- **60 quadros:** o WebKit limita a página; `linux::unlock_frame_rate` solta.
 - **`TCP_NODELAY`:** sem ele cada resposta espera cerca de 40 ms.
-- **Mouse a 8000 Hz:** Python só ouve movimento durante um clique na barra.
+- **Tamanho da janela:** o tao conta a sombra; guardar esse número fazia a janela crescer a cada abertura.
+- **Acento enquanto se digita:** o wry desliga a prévia; `linux::attach` liga de novo.
+- **tao e wry, sem Tauri:** o Slate já tem servidor próprio. O resto do Tauri seria peso e mais uma porta para as páginas.
 - **`fsync` antes de trocar arquivo:** queda de energia deixava página vazia.
 - **PDF:** o WebKit imprime cada pixel com 0,8 ponto, e a impressora em arquivo do GTK só atende em inglês.
 - **Parte com `inert`** some do teste de clique: `places.switchedOff` procura pela posição.
@@ -64,8 +69,8 @@ sessão. `covers` faz as capas da lista e as miniaturas das opções, num proces
 
 ## Conferir à mão
 
-O teste da janela cobre a roda do mouse. Ao mexer em `app/window`, confira também: arrastar pela barra, dois
-cliques para maximizar, redimensionar, F11 e Esc, desenhar e ver o traço na foto, aviso do sistema e o clique
-nele, reabrir pelo aviso de atualização, link externo e download.
+O teste da janela cobre rolagem, desenho, teclado, arrastar pela barra, maximizar, tela cheia, janela única e fechar. Ao mexer
+em `src/window`, confira também: redimensionar pela borda, acento enquanto digita, aviso do sistema e o clique nele, reabrir
+pelo aviso de atualização, link externo e download.
 Ao mexer na animação do menu lateral, olhe numa tela acima de 60 Hz: a sessão de teste só desenha a 60.
-
+Windows e Mac: compilam no GitHub, e ninguém abriu a janela numa máquina de verdade.

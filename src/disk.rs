@@ -44,7 +44,7 @@ impl Disk {
     pub fn new(root: &Path) -> Result<Self> {
         fs::create_dir_all(root)?;
         Ok(Self {
-            root: fs::canonicalize(root)?,
+            root: std::path::absolute(root)?,
         })
     }
 

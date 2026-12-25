@@ -1,5 +1,6 @@
 /* O que dá para fazer com uma página, no menu de três pontos da barra e da lista. */
-import { shorten, capital } from './dom.js';
+import { t } from './textos.js';
+import { shorten } from './dom.js';
 import { act } from './api.js';
 import { toast, guard } from './notices.js';
 import { state, seen, currentId, render, leave } from './state.js';
@@ -7,13 +8,14 @@ import { menuItem } from './menus.js';
 import { refresh, visit } from './updates.js';
 import { handOver } from './asking/recipient.js';
 
-const saveAs = (page, formato, name) =>
+const saveAs = (page, formato) =>
   guard(async () => {
-    toast('Gerando ' + name + '…', { hold: true });
+    toast(formato === 'pdf' ? t('Gerando PDF…') : t('Gerando imagem…'), { hold: true });
     const numero = page.id === currentId() ? (state.pinned ?? page.live) : page.live;
     const { arquivo } = await act(page.id, 'exportar', { formato, numero });
-    toast(capital(name) + ' salvo em ' + arquivo.split('/').at(-2), {
-      label: 'Abrir',
+    const pasta = arquivo.split(/[\\/]/).at(-2);
+    toast(formato === 'pdf' ? t('PDF salvo em {pasta}', { pasta }) : t('Imagem salva em {pasta}', { pasta }), {
+      label: t('Abrir'),
       action: guard(() => act(page.id, 'mostrar', { arquivo })),
     });
   });
@@ -31,8 +33,8 @@ const remove = page =>
       history.replaceState(null, '', '#' + (next ? next.id : ''));
     }
     render();
-    toast('“' + shorten(page.title, 40) + '” apagada', {
-      label: 'Desfazer',
+    toast(t('“{title}” apagada', { title: shorten(page.title, 40) }), {
+      label: t('Desfazer'),
       action: guard(async () => {
         await act(page.id, 'recuperar');
         seen.set(page.id, page.live);
@@ -44,12 +46,12 @@ const remove = page =>
 
 /* owner: o botão que abriu o menu, onde abre também a escolha da sessão */
 export const pageMenu = (page, owner) => [
-  ...(state.pages.length > 1 ? [menuItem('Mandar para outra sessão', () => handOver(page, owner))] : []),
-  menuItem('Salvar como PDF', saveAs(page, 'pdf', 'PDF')),
-  menuItem('Salvar como imagem', saveAs(page, 'png', 'imagem')),
+  ...(state.pages.length > 1 ? [menuItem(t('Mandar para outra sessão'), () => handOver(page, owner))] : []),
+  menuItem(t('Salvar como PDF'), saveAs(page, 'pdf')),
+  menuItem(t('Salvar como imagem'), saveAs(page, 'png')),
   menuItem(
-    'Abrir a pasta dos arquivos',
+    t('Abrir a pasta dos arquivos'),
     guard(() => act(page.id, 'pasta')),
   ),
-  menuItem('Apagar', remove(page), true),
+  menuItem(t('Apagar'), remove(page), true),
 ];

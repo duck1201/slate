@@ -492,6 +492,29 @@ class QuestionTest(Base):
         with self.assertRaisesRegex(slate.NotFound, "já foi respondida"):
             self.store.answer(self.page_id, token, 1)
 
+    def test_answer_is_kept_before_the_question_leaves(self):
+        """Uma queda no meio pode repetir a pergunta, mas nunca perder a resposta."""
+        folder, lost, over, asked = self.store.root / self.page_id, [], threading.Event(), 0
+
+        def watch():
+            while not over.is_set():
+                with contextlib.suppress(FileNotFoundError):
+                    page = json.loads((folder / "meta.json").read_text("utf-8"))
+                    if "question" not in page:
+                        lost.append(len(json.loads((folder / "pedidos.json").read_text("utf-8"))) < asked)
+
+        while asked < 12:
+            asked += 1
+            self.ask()
+            over.clear()
+            watcher = threading.Thread(target=watch)
+            watcher.start()
+            self.store.answer(self.page_id, self.token(), 0)
+            over.set()
+            watcher.join()
+        self.assertGreater(len(lost), 0)
+        self.assertNotIn(True, lost)
+
     def test_person_can_write_or_leave_the_decision(self):
         self.ask()
         self.store.answer(self.page_id, self.token(), text=" no meio dos dois ")
@@ -584,8 +607,14 @@ class SaveTest(Base):
         self.assertEqual(self.cli("salvar", page["id"], self.tmp / "r.doc")[0], 1)
 
     def test_install_writes_the_menu_entry(self):
-        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(self.tmp / "dados")}):
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(self.tmp / "dados"), "HOME": str(self.tmp)}):
             self.assertEqual(self.cli("instalar")[0], 0)
+            skill = self.tmp / ".claude/skills/slate"
+            self.assertEqual((skill / "SKILL.md").read_bytes(), (slate.HOME / "skill/SKILL.md").read_bytes())
+            shutil.rmtree(skill)
+            skill.symlink_to(self.tmp)  # quem mexe na skill aponta para a pasta dele, e ela não pode ser trocada
+            self.assertEqual(self.cli("instalar")[0], 0)
+        self.assertFalse((self.tmp / "SKILL.md").exists())
         self.assertIn("StartupWMClass=slate", (self.tmp / "dados/applications/slate.desktop").read_text("utf-8"))
         icon = (self.tmp / "dados/icons/hicolor/scalable/apps/slate.svg").read_text("utf-8")
         self.assertIn("<svg", icon)
@@ -724,6 +753,24 @@ class ServerTest(Base):
         reply, data = self.ask("POST", path, body, {"X-Slate": "1"})
         self.assertEqual((reply.status, json.loads(data)["ouvindo"]), (200, False))
         self.assertEqual(self.ask("POST", path, "[]", {"X-Slate": "1"})[0].status, 400)
+
+    def test_file_made_by_a_page_is_kept_in_downloads_and_nowhere_else(self):
+        home = self.tmp / "casa"
+        (home / "Downloads").mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"HOME": str(home), "XDG_CONFIG_HOME": str(home)}):
+            self.server.stop()
+            self.server.start()
+        self.assertEqual(self.ask("POST", "/api/baixar?nome=a.csv", b"1")[0].status, 403)
+        for name, kept in (
+            ("a.csv", "a.csv"),
+            ("a.csv", "a (1).csv"),
+            ("..%2F..%2F.bashrc", "bashrc"),
+            ("%0A", "download"),
+        ):
+            reply, body = self.ask("POST", f"/api/baixar?nome={name}", b"x" * 600_000, {"X-Slate": "1"})
+            self.assertEqual((reply.status, json.loads(body)["arquivo"]), (200, str(home / "Downloads" / kept)))
+        files = sorted(path.name for path in home.rglob("*") if path.is_file())
+        self.assertEqual(files, ["a (1).csv", "a.csv", "bashrc", "download"])
 
     def test_bridge_goes_only_to_the_window_copy(self):
         page, _ = self.store.publish(self.page())

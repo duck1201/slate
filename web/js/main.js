@@ -10,6 +10,7 @@ import './asking/requests.js';
 import './options.js';
 import './frames.js';
 import './memory.js';
+import './downloads.js';
 import './asking/composer.js';
 import './asking/text.js';
 import './asking/question.js';

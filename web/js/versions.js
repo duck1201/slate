@@ -1,4 +1,5 @@
 /* Os riscos e o menu de versões, ao lado do título. */
+import { t } from './textos.js';
 import { $, make, icon } from './dom.js';
 import { age } from './time.js';
 import { act } from './api.js';
@@ -29,7 +30,7 @@ function versionMenu(page) {
   const chosen = state.comparing ?? state.pinned ?? page.live;
   const rows = page.versions.toReversed().map(version => {
     const item = menuItem('', () => go(version.n)),
-      note = version.note || (version.n === 1 ? 'Primeira versão' : 'Sem descrição');
+      note = version.note || (version.n === 1 ? t('Primeira versão') : t('Sem descrição'));
     item.className = 'row';
     item.title = note;
     item.setAttribute('role', 'menuitemradio');
@@ -37,7 +38,7 @@ function versionMenu(page) {
     item.append(
       make('b', {}, 'v' + version.n),
       make('span', {}, note),
-      make('small', {}, version.n === page.live ? 'Atual' : age(version.created).long),
+      make('small', {}, version.n === page.live ? t('Atual') : age(version.created).long),
       icon('check'),
     );
     return item;
@@ -46,7 +47,7 @@ function versionMenu(page) {
     const other = state.pinned ?? page.versions.at(-2).n;
     rows.unshift(
       Object.assign(
-        menuItem('Comparar a v' + other + ' com a atual', () => compare(other)),
+        menuItem(t('Comparar a v{n} com a atual', { n: other }), () => compare(other)),
         { id: 'compare' },
       ),
     );
@@ -60,14 +61,14 @@ onRender(page => {
   const duo = state.comparing !== null,
     old = state.pinned !== null;
   $('version-text').textContent = duo
-    ? 'v' + state.comparing + ' e v' + page.live
+    ? t('v{old} e v{live}', { old: state.comparing, live: page.live })
     : old
-      ? 'v' + state.pinned + ' de ' + page.live
+      ? t('v{old} de {live}', { old: state.pinned, live: page.live })
       : 'v' + page.live;
   $('version').classList.toggle('past', old || duo);
   $('past').hidden = !old && !duo;
   $('restore').hidden = duo;
-  $('latest').textContent = duo ? 'Fechar comparação' : 'Voltar à atual';
+  $('latest').textContent = duo ? t('Fechar comparação') : t('Voltar à atual');
   drawTicks(page);
   if (drawn !== page.id + page.live && menuOf($('version'))) closeMenu();
   drawn = page.id + page.live;
@@ -82,5 +83,5 @@ $('restore').onclick = guard(async () => {
   state.pages = [{ ...current(), ...page }, ...state.pages.filter(item => item.id !== id)];
   if (currentId() === id) state.pinned = null;
   render();
-  toast('A v' + number + ' voltou como v' + page.live);
+  toast(t('A v{old} voltou como v{live}', { old: number, live: page.live }));
 });

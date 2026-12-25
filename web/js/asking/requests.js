@@ -1,4 +1,5 @@
 /* Os pedidos de uma página: rascunhos, enviados e o painel que mostra os dois. */
+import { t } from '../textos.js';
 import { $, make, icon, shorten } from '../dom.js';
 import { act } from '../api.js';
 import { toast, guard } from '../notices.js';
@@ -39,12 +40,16 @@ export const sendDrafts = guard(async () => {
   }
   render();
   const target = find(para) || page,
-    where = para ? 'Enviado para a sessão de “' + shorten(target.title, 30) + '”' : 'Pedido enviado ao Claude';
-  if (reply.ouvindo) toast(items.length > 1 ? items.length + ' pedidos enviados ao Claude' : where);
+    where = para
+      ? t('Enviado para a sessão de “{title}”', { title: shorten(target.title, 30) })
+      : t('Pedido enviado ao Claude');
+  if (reply.ouvindo) toast(items.length > 1 ? t('{n} pedidos enviados ao Claude', { n: items.length }) : where);
   else
-    toast('Guardado. Nenhuma sessão está esperando', {
-      label: 'Copiar mensagem para o Claude',
-      action: guard(() => navigator.clipboard.writeText('Atenda os pedidos da página ' + target.id + ' no Slate')),
+    toast(t('Guardado. Nenhuma sessão está esperando'), {
+      label: t('Copiar mensagem para o Claude'),
+      action: guard(() =>
+        navigator.clipboard.writeText(t('Atenda os pedidos da página {id} no Slate', { id: target.id })),
+      ),
     });
 });
 /* a lista pode ter sido relida enquanto a resposta vinha: vale o objeto que está em uso */
@@ -56,14 +61,19 @@ function keepRequests(id, items) {
 /* rascunho ou já enviado. O que veio de outra página não tem o que contornar nesta */
 const elementsOf = item => (item.origem ? [] : item.elementos || [item, ...(item.mais || [])]);
 function about(item) {
-  if (item.origem) return ' · Veio de “' + shorten(item.origem.title, 40) + '”';
-  if (item.para) return ' · Para “' + shorten(find(item.para)?.title || 'outra página', 40) + '”';
+  if (item.origem) return ' · ' + t('Veio de “{title}”', { title: shorten(item.origem.title, 40) });
+  if (item.para)
+    return ' · ' + t('Para “{title}”', { title: shorten(find(item.para)?.title || t('outra página'), 40) });
   const count = elementsOf(item).length;
-  return count > 1 ? ' · ' + count + ' elementos' : item.trecho ? ' · “' + item.trecho.slice(0, 60) + '”' : '';
+  return count > 1
+    ? ' · ' + t('{n} elementos', { n: count })
+    : item.trecho
+      ? ' · “' + item.trecho.slice(0, 60) + '”'
+      : '';
 }
 /* o texto vira campo no próprio lugar. Sair dele salva; só o Esc desiste */
 function rewrite(line, item, save) {
-  const field = make('textarea', { value: item.pedido, maxLength: 4000, ariaLabel: 'Texto do pedido' });
+  const field = make('textarea', { value: item.pedido, maxLength: 4000, ariaLabel: t('Texto do pedido') });
   let open = true;
   const end = keep => {
     if (!open) return;
@@ -85,11 +95,15 @@ function rewrite(line, item, save) {
   field.select();
 }
 function row(item, status, { save, label, drop } = {}) {
-  const line = make('li', {}, make('p', {}, item.pedido || 'Sem comentário', make('small', {}, status + about(item))));
+  const line = make(
+    'li',
+    {},
+    make('p', {}, item.pedido || t('Sem comentário'), make('small', {}, status + about(item))),
+  );
   if (drop) line.append(make('button', { onclick: drop }, label));
   if (save)
     line.append(
-      make('button', { onclick: () => rewrite(line, item, save), title: 'Mudar o texto do pedido' }, 'Editar'),
+      make('button', { onclick: () => rewrite(line, item, save), title: t('Mudar o texto do pedido') }, t('Editar')),
     );
   line.onpointerenter = () =>
     tellPage({
@@ -125,9 +139,9 @@ const drop = (page, item) => () => {
     before.filter(other => other !== item),
   );
   render();
-  toast('Pedido tirado', {
+  toast(t('Pedido tirado'), {
     page: page.id,
-    label: 'Desfazer',
+    label: t('Desfazer'),
     action: () => {
       setDrafts(page.id, before);
       render();
@@ -138,9 +152,9 @@ const discard = (page, item) =>
   guard(async () => {
     keepRequests(page.id, (await act(page.id, 'descartar', { numero: item.n })).pedidos);
     render();
-    toast('Pedido descartado', {
+    toast(t('Pedido descartado'), {
       page: page.id,
-      label: 'Desfazer',
+      label: t('Desfazer'),
       action: guard(async () => {
         keepRequests(page.id, (await act(page.id, 'devolver', { numero: item.n })).pedidos);
         render();
@@ -158,20 +172,20 @@ function panel(page) {
       .toReversed();
   const status = item =>
     item.estado === 'entregue'
-      ? 'Com o Claude'
+      ? t('Com o Claude')
       : page.ouvindo
-        ? 'Chegando ao Claude'
-        : 'Guardado, nenhuma sessão esperando';
+        ? t('Chegando ao Claude')
+        : t('Guardado, nenhuma sessão esperando');
   const list = make(
     'ul',
     {},
     ...waiting.map(item =>
-      row(item, 'Ainda não enviado', { save: rewriteDraft(page, item), label: 'Tirar', drop: drop(page, item) }),
+      row(item, t('Ainda não enviado'), { save: rewriteDraft(page, item), label: t('Tirar'), drop: drop(page, item) }),
     ),
     ...open.map(item =>
       row(item, status(item), {
         save: item.estado === 'novo' && rewriteSent(page, item), // depois de lido, a mudança não chegaria ao Claude
-        label: 'Descartar',
+        label: t('Descartar'),
         drop: discard(page, item),
       }),
     ),
@@ -180,8 +194,8 @@ function panel(page) {
   const past = make(
     'details',
     { open: showDone, ontoggle: event => (showDone = event.target.open) },
-    make('summary', {}, done.length > 1 ? 'Últimos ' + done.length + ' feitos' : '1 feito'),
-    make('ul', {}, ...done.map(item => row(item, 'Feito na v' + item.feito_em))),
+    make('summary', {}, done.length > 1 ? t('Últimos {n} feitos', { n: done.length }) : t('1 feito')),
+    make('ul', {}, ...done.map(item => row(item, t('Feito na v{n}', { n: item.feito_em })))),
   );
   if (done.length) list.append(make('li', { className: 'done' }, past));
   return waiting.length
@@ -195,7 +209,7 @@ function panel(page) {
               sendDrafts();
             },
           },
-          'Enviar ' + waiting.length,
+          t('Enviar {n}', { n: waiting.length }),
         ),
       ]
     : [list];
@@ -211,10 +225,12 @@ onRender(page => {
   chip.hidden = !any;
   chip.classList.toggle('waiting', waiting > 0);
   chip.textContent = waiting
-    ? waiting + ' para enviar'
+    ? t('{n} para enviar', { n: waiting })
     : open
-      ? open + (open > 1 ? ' pedidos abertos' : ' pedido aberto')
-      : 'Pedidos';
+      ? open > 1
+        ? t('{n} pedidos abertos', { n: open })
+        : t('1 pedido aberto')
+      : t('Pedidos');
   chip.append(icon('down'));
   $('send').hidden = !waiting;
   if (!menuOf(chip)) return;

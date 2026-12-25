@@ -42,12 +42,26 @@ pub fn data_folder() -> PathBuf {
     })
 }
 
+const LANGUAGE: &str = ".idioma";
+
+fn usual_root() -> PathBuf {
+    let asked = std::env::var_os("SLATE_DIR").filter(|path| !path.is_empty());
+    asked.map_or_else(|| data_folder().join("slate"), PathBuf::from)
+}
+
+/// O idioma que a pessoa escolheu na janela.
+pub fn chosen_language() -> Option<String> {
+    let name = std::fs::read_to_string(usual_root().join(LANGUAGE)).ok()?;
+    Some(name.trim().to_owned())
+}
+
 impl Store {
     pub fn open() -> Result<Self> {
-        let asked = std::env::var_os("SLATE_DIR")
-            .filter(|path| !path.is_empty())
-            .map(PathBuf::from);
-        Self::at(&asked.unwrap_or_else(|| data_folder().join("slate")))
+        Self::at(&usual_root())
+    }
+
+    pub fn keep_language(&self, name: &str) -> Result<()> {
+        Disk::replace(&self.root.join(LANGUAGE), name, false)
     }
 
     pub fn at(root: &Path) -> Result<Self> {

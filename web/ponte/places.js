@@ -1,4 +1,5 @@
 /* Lugares que não são um elemento só: o vão em que se clicou e a região que se cercou arrastando. */
+import { t } from './textos.js';
 import { path, textOf } from './dom.js';
 
 const SMALL = 12, // px: menor que isso é folga normal, não um vão
@@ -51,7 +52,7 @@ const beyond = (x, y) => {
   return box.width * box.height < innerWidth * innerHeight * LARGE ? found : null; // um bloco enorme não situa ninguém
 };
 const label = found => {
-  if (!found) return 'a borda';
+  if (!found) return t('a borda');
   const text = textOf(found) || found.getAttribute('aria-label') || '';
   return text ? '“' + (text.length > 30 ? text.slice(0, 29) + '…' : text) + '”' : found.localName;
 };
@@ -92,22 +93,13 @@ export function findGap(element, x, y) {
   near.right ??= beyond(box.right + 4, y);
   near.top ??= beyond(x, box.top - 4);
   near.bottom ??= beyond(x, box.bottom + 4);
-  return new Place('Espaço vazio', element, box, {
-    name: 'entre ' + label(near.left) + ' e ' + label(near.right),
-    detail:
-      'o vão: ' +
-      wide +
-      ' px de largura, entre ' +
-      label(near.left) +
-      ' à esquerda e ' +
-      label(near.right) +
-      ' à direita; ' +
-      tall +
-      ' px de altura, entre ' +
-      label(near.top) +
-      ' acima e ' +
-      label(near.bottom) +
-      ' abaixo',
+  const around = Object.fromEntries(['left', 'right', 'top', 'bottom'].map(side => [side, label(near[side])]));
+  return new Place(t('Espaço vazio'), element, box, {
+    name: t('entre {left} e {right}', around),
+    detail: t(
+      'o vão: {wide} px de largura, entre {left} à esquerda e {right} à direita; {tall} px de altura, entre {top} acima e {bottom} abaixo',
+      { wide, tall, ...around },
+    ),
   });
 }
 
@@ -127,10 +119,10 @@ export function findRegion(box) {
   let common = held[0]?.parentElement ?? document.body;
   while (common !== document.body && !held.every(item => common.contains(item))) common = common.parentElement;
   const list = held.slice(0, MAX_HELD).map(item => label(item) + ' (' + path(item) + ')');
-  const rest = held.length > MAX_HELD ? ' e mais ' + (held.length - MAX_HELD) : '';
-  return new Place('Região', common, box, {
+  const rest = held.length > MAX_HELD ? t(' e mais {n}', { n: held.length - MAX_HELD }) : '';
+  return new Place(t('Região'), common, box, {
     name: held.slice(0, 3).map(label).join(', '),
-    detail: held.length ? 'contém: ' + list.join('; ') + rest : 'nada dentro: é um espaço vazio',
+    detail: held.length ? t('contém: {list}', { list: list.join('; ') + rest }) : t('nada dentro: é um espaço vazio'),
   });
 }
 

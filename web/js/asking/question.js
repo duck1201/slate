@@ -1,4 +1,5 @@
 /* Pergunta do Claude sobre a página aberta. Não prende ninguém: dá para guardar e responder depois, ou nem aqui. */
+import { t } from '../textos.js';
 import { $, make, shorten } from '../dom.js';
 import { act } from '../api.js';
 import { host } from '../host.js';
@@ -31,7 +32,7 @@ const reply = guard(async (question, answer, css = '') => {
   chosen = css; // a notícia de que ela foi respondida pode chegar antes da confirmação
   try {
     const { ouvindo } = await act(id, 'responder', { token: question.token, ...answer });
-    toast(ouvindo ? 'Resposta enviada ao Claude' : 'Resposta guardada. Nenhuma sessão está esperando');
+    toast(ouvindo ? t('Resposta enviada ao Claude') : t('Resposta guardada. Nenhuma sessão está esperando'));
     close(css); // fica como a pessoa escolheu até a versão nova chegar
   } catch (error) {
     close();
@@ -97,8 +98,11 @@ function announce() {
     if (!token || known.has(token)) continue;
     known.add(token);
     if (page.id !== currentId() && !first)
-      toast('Pergunta em ' + shorten(page.title, 40), { label: 'Abrir', action: guard(() => visit(page.id)) });
-    if (!document.hasFocus() && !first) host.notify(page, 'O Claude perguntou: ' + text);
+      toast(t('Pergunta em {title}', { title: shorten(page.title, 40) }), {
+        label: t('Abrir'),
+        action: guard(() => visit(page.id)),
+      });
+    if (!document.hasFocus() && !first) host.notify(page, t('O Claude perguntou: {text}', { text }));
   }
 }
 onRender(page => {

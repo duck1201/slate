@@ -1,13 +1,14 @@
 //! O endereço local que a janela abre: a interface, as páginas publicadas e as ações.
 
 use crate::covers::Covers;
-use crate::desktop::open_with_system;
+use crate::desktop::{downloads_folder, free_name, open_with_system};
 use crate::error::{Error, Result};
 use crate::export::export_file;
 use crate::pages::unquote;
 use crate::store::Store;
 use crate::{assets, texts, tr};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -18,6 +19,7 @@ use std::thread::{sleep, spawn};
 use std::time::{Duration, Instant};
 
 const MAX_BODY: usize = 500_000;
+const MAX_DOWNLOAD: usize = 64 * 1024 * 1024; // o mesmo que uma página pode ter
 const MAX_HEAD: usize = 64 * 1024;
 const BRIDGE: &str = "~ponte"; // os módulos que ligam a página à janela, em web/ponte
 pub const CLEAN: &str = "~limpa"; // a página com a fonte e sem a ponte, para virar PDF ou imagem
@@ -106,6 +108,34 @@ fn content_type(name: &str) -> String {
     } else {
         kind.to_owned()
     }
+}
+
+/// Um arquivo de `web/`. O dicionário não está lá: nasce aqui, no idioma escolhido.
+fn interface_file(name: &str) -> Option<Cow<'static, [u8]>> {
+    if name != "ponte/idioma.js" {
+        return assets::web(name);
+    }
+    let (language, table) = (json!(texts::language()), json!(texts::interface()));
+    Some(Cow::Owned(
+        format!("export const language = {language};\nexport default {table};\n").into_bytes(),
+    ))
+}
+
+/// Troca cada {{texto}} do HTML pelo do idioma escolhido.
+fn translate(html: &str) -> String {
+    let mut parts = html.split("{{");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let (key, rest) = part.split_once("}}").unwrap_or((part, ""));
+        let known = if key == "lang" {
+            Some(texts::language())
+        } else {
+            texts::interface().get(key).and_then(Value::as_str)
+        };
+        out.push_str(known.unwrap_or(key));
+        out.push_str(rest);
+    }
+    out
 }
 
 #[derive(Default)]
@@ -234,7 +264,12 @@ fn read_request(
     {
         return Err(Reply::refused(400, tr!("bad_length")));
     }
-    let length = length.parse().ok().filter(|size| *size <= MAX_BODY);
+    let limit = if asked.parts == ["api", "baixar"] {
+        MAX_DOWNLOAD
+    } else {
+        MAX_BODY
+    };
+    let length = length.parse().ok().filter(|size| *size <= limit);
     let length: usize = length.ok_or_else(|| Reply::refused(413, tr!("body_too_big")))?;
     while rest.len() < start + length {
         match stream.read(&mut chunk) {
@@ -349,7 +384,7 @@ impl Inside {
             ["web", names @ ..] => {
                 let name = names.join("/");
                 Ok(Reply::new(
-                    assets::web(&name).ok_or_else(lost)?,
+                    interface_file(&name).ok_or_else(lost)?,
                     content_type(&name),
                 ))
             }
@@ -376,9 +411,9 @@ impl Inside {
 
     /// Só a janela, que sabe a chave, recebe os controles dela. Um navegador comum abre a interface sem eles.
     fn shell(&self, asked: &Asked) -> Reply {
-        let mut html =
-            String::from_utf8_lossy(&assets::web("index.html").unwrap_or_default()).into_owned();
-        let mut about = json!({ "idioma": texts::language() });
+        let raw = assets::web("index.html").unwrap_or_default();
+        let mut html = translate(&String::from_utf8_lossy(&raw));
+        let mut about = json!({});
         let link = self.extras.window.as_ref();
         if let Some(link) = link.filter(|link| asked.query == format!("janela={}", link.key)) {
             about["janela"] = link.about.clone();
@@ -427,8 +462,8 @@ impl Inside {
             (assets::FONT.to_vec(), "font/woff2".to_owned())
         } else if names.first().is_some_and(|first| first == BRIDGE) {
             let inner = format!("ponte/{}", names[1..].join("/"));
-            let found =
-                assets::web(&inner).ok_or_else(|| Error::missing(tr!("no_file", name = name)))?;
+            let found = interface_file(&inner)
+                .ok_or_else(|| Error::missing(tr!("no_file", name = name)))?;
             (found.into_owned(), content_type(&inner))
         } else {
             let index = ["index.html".to_owned()];
@@ -497,6 +532,9 @@ impl Inside {
         if asked.header("X-Slate") != "1" {
             return Ok(Reply::refused(403, tr!("bad_origin")));
         }
+        if parts == ["api", "baixar"] {
+            return self.keep_download(asked);
+        }
         let malformed = || Error::new(tr!("malformed"));
         let raw = if asked.body.is_empty() {
             b"{}"
@@ -506,6 +544,14 @@ impl Inside {
         let data: Value = serde_json::from_slice(raw).map_err(|_| malformed())?;
         match parts {
             ["api", "paginas", id, action] => Ok(Reply::json(200, &self.act(action, id, &data)?)),
+            ["api", "idioma"] => {
+                let name = data["idioma"].as_str().ok_or_else(malformed)?;
+                if !texts::choose(name) {
+                    return Err(Error::new(tr!("unknown_language")));
+                }
+                self.store.keep_language(name)?;
+                Ok(Reply::json(200, &json!({ "ok": true })))
+            }
             ["api", "janela"] => {
                 let link = self
                     .extras
@@ -517,6 +563,28 @@ impl Inside {
             }
             _ => Err(Error::missing(tr!("nothing_here"))),
         }
+    }
+
+    /// Um arquivo que a página criou. O nome vem dela: só a última parte vale, e nunca um arquivo oculto.
+    fn keep_download(&self, asked: &Asked) -> Result<Reply> {
+        let wanted = unquote(asked.query.strip_prefix("nome=").unwrap_or_default());
+        let name = wanted.rsplit(['/', '\\']).next().unwrap_or_default();
+        let name: String = name
+            .trim_start_matches('.')
+            .chars()
+            .filter(|letter| !letter.is_control())
+            .take(150)
+            .collect();
+        let name = if name.trim().is_empty() {
+            "download".to_owned()
+        } else {
+            name
+        };
+        let path = free_name(downloads_folder().join(name));
+        std::fs::write(&path, &asked.body)?;
+        let path = path.to_string_lossy().into_owned();
+        self.exported.lock().expect("salvos").insert(path.clone());
+        Ok(Reply::json(200, &json!({ "arquivo": path })))
     }
 
     /// O que a janela pode mandar fazer numa página.

@@ -1,5 +1,6 @@
 /* As páginas na tela. Cada uma roda isolada num quadro, e só dá para falar com ela por mensagem:
    este módulo é o único que sabe disso. Quem precisa ouvir registra com onMessage(tipo, função). */
+import { t } from './textos.js';
 import { $, make, move } from './dom.js';
 import { state, offering, onRender } from './state.js';
 
@@ -171,7 +172,7 @@ async function show(slot, url, { force, keep, still } = {}) {
     kept = keep && (await askFrame(shown(slot), { tipo: 'estado?' }, 'estado'));
   if (turn !== turns[slot]) return;
   $(slot).querySelectorAll('.loading').forEach(retire);
-  const frame = make('iframe', { className: 'loading', title: 'Conteúdo da página' });
+  const frame = make('iframe', { className: 'loading', title: t('Conteúdo da página') });
   const ready = async () => {
     if (kept)
       await askFrame(
@@ -229,7 +230,7 @@ onRender((page, keep) => {
   $('stage').classList.toggle('duo', duo);
   $('old-slot').hidden = $('slot').firstElementChild.hidden = !duo;
   $('old-slot').firstElementChild.textContent = 'v' + state.comparing;
-  $('slot').firstElementChild.textContent = 'v' + page.live + ' atual';
+  $('slot').firstElementChild.textContent = t('v{live} atual', { live: page.live });
   if (!covered) show('slot', '/a/' + page.id + '/' + (state.pinned ?? page.live) + '/', { keep, still: lifted });
   if (duo) show('old-slot', '/a/' + page.id + '/' + state.comparing + '/');
   else clear('old-slot');

@@ -1,4 +1,5 @@
 /* Pedir mudança: apontar na página, escrever e enviar. */
+import { t } from '../textos.js';
 import { $, shorten } from '../dom.js';
 import { host } from '../host.js';
 import { toast, hideToast, guard } from '../notices.js';
@@ -14,7 +15,7 @@ const MAX_ELEMENTS = 20;
 const ELEMENT_KEYS = ['seletor', 'trecho', 'html', 'especie', 'medida', 'estilo', 'tela', 'lugar'];
 /* picking: escolhendo na página. target: o que foi escolhido, com a caixa aberta */
 export const asking = { picking: false, target: null };
-const ONLY_INK = 'Veja o desenho na foto'; // quem só riscou também pode enviar
+const ONLY_INK = t('Veja o desenho na foto'); // quem só riscou também pode enviar
 /* quando há algo no lugar da página (as opções), o pedido é sobre isso: a função devolve { nome, contexto,
    opcao, apontavel } */
 let subject = () => null;
@@ -24,7 +25,7 @@ export const askAbout = reader => {
 
 /* o botão da barra liga e desliga: diz sempre o que o clique vai fazer */
 export function drawAsk() {
-  $('ask').querySelector('span').textContent = asking.picking ? 'Cancelar' : subject()?.botao || 'Pedir mudança';
+  $('ask').querySelector('span').textContent = asking.picking ? t('Cancelar') : subject()?.botao || t('Pedir mudança');
   $('ask')
     .querySelector('use')
     .setAttribute('href', asking.picking ? '#i-close' : '#i-point');
@@ -32,12 +33,14 @@ export function drawAsk() {
 function drawHint(total, screens = 1) {
   const saved = draftsOf(currentId()).length;
   $('hint').firstElementChild.textContent = total
-    ? total +
-      (total > 1 ? ' escolhidos' : ' escolhido') +
-      (screens > 1 ? ' em ' + screens + ' telas' : '. Troque de tela e marque mais com Ctrl')
+    ? screens > 1
+      ? t('{n} escolhidos em {screens} telas', { n: total, screens })
+      : total > 1
+        ? t('{n} escolhidos. Troque de tela e marque mais com Ctrl', { n: total })
+        : t('1 escolhido. Troque de tela e marque mais com Ctrl')
     : saved
-      ? 'Guardado. Clique em mais um, ou envie'
-      : 'Clique no que quer mudar, ou arraste em volta. Ctrl marca vários';
+      ? t('Guardado. Clique em mais um, ou envie')
+      : t('Clique no que quer mudar, ou arraste em volta. Ctrl marca vários');
   $('hint-done').hidden = !total;
   $('hint-all').hidden = Boolean(total);
 }
@@ -93,9 +96,9 @@ export function cancelAsking() {
     restoreInk = keepInk();
   stopAsking();
   if (!wish || (!text.trim() && !drawn)) return;
-  toast('Pedido fechado sem enviar', {
+  toast(t('Pedido fechado sem enviar'), {
     page: currentId(),
-    label: 'Voltar a ele',
+    label: t('Voltar a ele'),
     action: () => {
       asking.target = wish;
       $('wish').value = text;
@@ -119,26 +122,28 @@ function showComposer() {
 function drawStatus() {
   const to = recipient(),
     on = Boolean((to || current())?.ouvindo);
-  $('wish').placeholder = to ? 'Comentário, se quiser' : 'O que você quer mudar aqui?';
+  $('wish').placeholder = to ? t('Comentário, se quiser') : t('O que você quer mudar aqui?');
   $('wish-status').classList.toggle('on', on);
   $('wish-status').textContent = to
-    ? 'Para “' + shorten(to.title, 28) + '”' + (on ? '' : ', que não está esperando')
+    ? on
+      ? t('Para “{title}”', { title: shorten(to.title, 28) })
+      : t('Para “{title}”, que não está esperando', { title: shorten(to.title, 28) })
     : on
-      ? 'O Claude está esperando'
-      : 'Nenhuma sessão esperando';
+      ? t('O Claude está esperando')
+      : t('Nenhuma sessão esperando');
   const waiting = draftsOf(currentId()).length;
-  $('composer').querySelector('.main').textContent = waiting ? 'Enviar ' + (waiting + 1) : 'Enviar';
+  $('composer').querySelector('.main').textContent = waiting ? t('Enviar {n}', { n: waiting + 1 }) : t('Enviar');
   $('composer').classList.toggle('empty', !$('wish').value.trim() && !hasInk() && !recipient());
 }
 
 function describe(elementos, seen) {
-  if (!elementos.length) return [subject()?.nome || 'A página toda', ''];
+  if (!elementos.length) return [subject()?.nome || t('A página toda'), ''];
   const names = elementos.map((_, place) => ({
-    kind: String(seen.especies?.[place] || 'Elemento').slice(0, 20),
+    kind: String(seen.especies?.[place] || t('Elemento')).slice(0, 20),
     name: String(seen.nomes?.[place] || ''),
   }));
   return elementos.length > 1
-    ? [elementos.length + ' elementos', names.map(item => item.name || item.kind).join(', ')]
+    ? [t('{n} elementos', { n: elementos.length }), names.map(item => item.name || item.kind).join(', ')]
     : [names[0].kind, names[0].name && (/“/.test(names[0].name) ? names[0].name : '“' + names[0].name + '”')];
 }
 function compose(elementos, seen = {}) {
