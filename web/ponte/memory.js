@@ -1,0 +1,49 @@
+/* Memória: a página pede com <html data-memoria>. Campos são lembrados sozinhos; o resto, por window.slate. */
+import { say, on } from './talk.js';
+import { fieldState, fill, FIELD_EVENTS } from './fields.js';
+
+const fields = new Map(),
+  values = {};
+let recalled = false,
+  busy = false,
+  timer;
+
+function save() {
+  if (!recalled || busy) return;
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    for (const { onde, valor } of fieldState()) fields.set(onde, valor);
+    say({ tipo: 'guardar', dados: { campos: [...fields].map(([onde, valor]) => ({ onde, valor })), valores: values } });
+  }, 250);
+}
+function recall(data) {
+  if (recalled) return;
+  busy = true; // preencher não é a pessoa mexendo
+  const known = Array.isArray(data?.campos) ? data.campos.filter(item => typeof item?.onde === 'string') : [];
+  for (const { onde, valor } of known) fields.set(onde, valor);
+  fill(known);
+  Object.assign(values, data?.valores);
+  recalled = true;
+  window.slate = Object.freeze({
+    ler: key => structuredClone(values[key]),
+    guardar(key, value) {
+      values[key] = structuredClone(value);
+      save();
+    },
+  });
+  busy = false;
+  dispatchEvent(new CustomEvent('slate', { detail: window.slate }));
+}
+
+/* resolve quando a página já está com tudo que lembrava */
+export const remembered = new Promise(resolve => {
+  if (!document.documentElement.hasAttribute('data-memoria')) return resolve();
+  const done = data => {
+    recall(data);
+    resolve();
+  };
+  for (const name of FIELD_EVENTS) addEventListener(name, save, true);
+  on('memoria', data => done(data.dados));
+  say({ tipo: 'memoria?' });
+  setTimeout(done, 400, {}); // aberta fora da janela: funciona, só não lembra
+});

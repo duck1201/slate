@@ -1,0 +1,16 @@
+[project]
+name = "slate"
+version = "1.0.0"
+description = "Páginas HTML locais, com versões, numa janela própria"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["exemplos"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "C4", "PIE", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # aspas e travessões em português são de propósito
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E402", "E501", "SIM115", "SIM117"]

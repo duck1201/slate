@@ -1,0 +1,190 @@
+/* lista */
+#side {
+  display: flex;
+  flex-direction: column;
+  width: var(--side);
+  transition:
+    transform 240ms var(--ease),
+    opacity 200ms ease;
+  min-height: 0;
+  overflow: hidden;
+}
+body.closed #side {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(-40%);
+  transition:
+    transform 240ms var(--ease),
+    opacity 140ms ease,
+    visibility 0s 240ms;
+} /* ao abrir fica visível já, para a busca poder receber o foco */
+#find {
+  position: relative;
+  margin: 2px 8px 6px;
+}
+#find svg {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  color: var(--faint);
+  pointer-events: none;
+}
+#search {
+  width: 100%;
+  height: 32px;
+  padding: 0 56px 0 32px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--hover);
+  -webkit-user-select: text;
+  user-select: text;
+}
+#search::placeholder {
+  color: var(--faint);
+}
+#search::-webkit-search-cancel-button {
+  display: none;
+}
+#search:focus {
+  border-color: #4a4a4a;
+  outline: none;
+}
+#find kbd {
+  position: absolute;
+  right: 10px;
+  top: 8px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--faint);
+  pointer-events: none;
+}
+#list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: #333 transparent;
+}
+#list h2 {
+  margin: 16px 8px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--faint);
+}
+#list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#list li {
+  position: relative;
+  border-radius: 6px;
+}
+#list li + li {
+  margin-top: 1px;
+}
+#list a {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--soft);
+  text-decoration: none;
+  cursor: default;
+}
+#list a span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+#list a small {
+  display: flex;
+  margin-top: 2px;
+  white-space: pre;
+  color: var(--faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#list a small i {
+  font-style: normal;
+}
+#list a small i:first-child:not(:last-child) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#list a small i:last-child {
+  flex: none;
+}
+#list-more {
+  width: 100%;
+  height: 32px;
+  margin-top: 8px;
+  border-radius: 6px;
+  color: var(--soft);
+}
+#list-more:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+#list li:is(:hover, .open) a,
+#list li:has(button:focus-visible) a {
+  padding-right: 38px;
+}
+#list li:hover a {
+  background: var(--hover);
+  color: var(--ink);
+}
+#list a[aria-current] {
+  background: var(--pick) !important;
+  color: var(--ink);
+}
+#list .new {
+  color: var(--ink);
+}
+#list .new span::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 7px 2px 0;
+  border-radius: 50%;
+  background: var(--light);
+}
+#list li button {
+  position: absolute;
+  right: 4px;
+  top: 9px;
+  opacity: 0;
+}
+#list li:is(:hover, .open) button,
+#list li button:focus-visible {
+  opacity: 1;
+}
+#list li button:hover {
+  background: #303030;
+}
+#none {
+  margin: 14px 16px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+#trash {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin: 0 8px 8px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--soft);
+}
+#trash:hover,
+#trash[aria-expanded='true'] {
+  background: var(--hover);
+  color: var(--ink);
+}

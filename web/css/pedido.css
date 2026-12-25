@@ -1,0 +1,174 @@
+/* pedir mudança */
+#ask {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+  padding: 0 11px 0 8px;
+  background: var(--pick);
+  color: var(--ink);
+}
+#ask:hover {
+  background: #303030;
+}
+#ask[aria-pressed='true'] {
+  background: var(--light);
+  color: #1a1408;
+}
+#requests.waiting {
+  color: var(--light);
+}
+#composer {
+  position: fixed;
+  z-index: 2;
+  width: min(360px, calc(100vw - 24px));
+  border-radius: 12px;
+  background: var(--float);
+  box-shadow:
+    0 0 0 1px #3a3a3a,
+    0 16px 40px #000c;
+  transition:
+    opacity 140ms var(--ease),
+    transform 140ms var(--ease),
+    display 140ms allow-discrete;
+}
+#composer[hidden] {
+  opacity: 0;
+  transform: scale(0.98);
+  pointer-events: none;
+}
+#composer.now {
+  transition: none;
+}
+@starting-style {
+  #composer {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+#composer .top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 0 14px;
+}
+#composer b {
+  flex: none;
+  color: var(--light);
+  font-weight: 600;
+}
+#composer label {
+  flex: 1;
+  min-width: 0;
+  color: var(--soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#composer .icon {
+  width: 28px;
+  margin-left: -4px;
+}
+#composer .icon:disabled {
+  opacity: 0.3;
+  pointer-events: none;
+}
+#composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 58px;
+  max-height: 200px;
+  padding: 6px 14px 4px;
+  border: 0;
+  resize: none;
+  field-sizing: content;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#composer textarea::placeholder {
+  color: var(--faint);
+}
+#composer textarea:focus {
+  outline: none;
+}
+#wish-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 2px 14px 6px;
+  color: var(--faint);
+  font-size: 12px;
+}
+#wish-status::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #666;
+}
+#wish-status.on::before {
+  background: #7ac18a;
+}
+#composer .foot {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 0 8px 8px 6px;
+}
+#composer .foot .act:not(.main) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+}
+#composer.empty .main {
+  opacity: 0.45;
+}
+#composer .foot .main {
+  margin-left: auto;
+}
+#composer .foot .icon {
+  height: 30px;
+  margin: 0;
+}
+#composer .act {
+  height: 30px;
+}
+#composer .main {
+  padding: 0 14px;
+  background: var(--ink);
+  color: var(--base);
+  font-weight: 600;
+}
+#composer .main:hover {
+  background: #fff;
+  color: var(--base);
+}
+#composer :is(.icon, .act:not(.main)):hover,
+#hint button:hover {
+  background: #303030;
+}
+/* rabisco */
+#ink {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  stroke: #ff5a4f;
+  stroke-width: 4;
+  cursor: crosshair;
+  touch-action: none;
+}
+#ink.done {
+  pointer-events: none;
+}
+#composer #wish-draw[aria-pressed='true'] {
+  color: #ff7a70;
+}

@@ -1,0 +1,81 @@
+@font-face {
+  font-family: 'DM Sans';
+  src: url(/fonte.woff2) format('woff2');
+  font-weight: 100 1000;
+  font-display: block;
+}
+/* Tudo é neutro sobre #0D0D0D. A cor de luz aparece só no que pede atenção:
+   página nova, versão antiga na tela e foco do teclado. */
+:root {
+  color-scheme: dark;
+  --base: #0d0d0d;
+  --hover: #1a1a1a;
+  --pick: #232323;
+  --float: #1b1b1b;
+  --line: #2a2a2a;
+  --ink: #ededed;
+  --soft: #a3a3a3;
+  --faint: #808080;
+  --light: #e9c383;
+  --danger: #f28b82;
+  --side: 256px;
+  --mid: calc(50% + var(--side) / 2);
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+html,
+body {
+  height: 100%;
+}
+body {
+  margin: 0;
+  display: grid;
+  grid-template: 44px minmax(0, 1fr) / var(--side) minmax(0, 1fr);
+  background: var(--base);
+  color: var(--ink);
+  font:
+    450 13px/1.4 'DM Sans',
+    system-ui,
+    sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  overflow: hidden;
+}
+body.closed {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+body:is(.closed, .only, .bare) {
+  --mid: 50%;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: none;
+  cursor: default;
+}
+svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--light);
+  outline-offset: -2px;
+}

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Como usar o Slate</title>
+<style>
+:root { color-scheme: dark; --bg: #0d0d0d; --ink: #ededed; --soft: #a3a3a3; --line: #242424; --key: #1a1a1a; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 450 15px/1.5 "DM Sans", system-ui, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 64px 24px 80px; }
+h1 { margin: 0; font-size: 32px; font-weight: 650; line-height: 1.2; letter-spacing: -.02em; }
+.lead { margin: 8px 0 0; color: var(--soft); font-size: 17px; }
+section { margin-top: 48px; }
+h2 { margin: 0; padding-bottom: 12px; font-size: 17px; font-weight: 650; line-height: 24px; border-bottom: 1px solid var(--line); }
+ul { margin: 0; padding: 0; list-style: none; }
+li { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: center; min-height: 48px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+li > span:last-child { color: var(--soft); }
+.keys li, .asks li { grid-template-columns: minmax(0, 1fr) auto; }
+.keys li > :last-child { display: flex; gap: 4px; }
+b { font-weight: 550; }
+kbd { min-width: 28px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--key); color: var(--ink); font: 500 13px/20px "DM Sans", system-ui, sans-serif; text-align: center; }
+button { height: 32px; min-width: 76px; padding: 0 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--key); color: var(--ink); font: inherit; font-size: 14px; }
+button:hover { background: #242424; }
+:focus-visible { outline: 2px solid #e9c383; outline-offset: 2px; }
+@media (max-width: 560px) { li { grid-template-columns: 1fr; gap: 2px; } .keys li, .asks li { gap: 16px; } }
+</style>
+</head>
+<body><main>
+<h1>Peça uma página e ela aparece aqui</h1>
+<p class="lead">O Claude escreve, publica, e esta janela atualiza sozinha.</p>
+
+<section><h2>Para começar</h2><ul class="asks" id="asks"></ul></section>
+
+<section><h2>Pedir mudança</h2><ul>
+<li><b>Apontar</b><span>Clique em “Pedir mudança”, depois no que incomoda, e escreva</span></li>
+<li><b>Escolher vários</b><span>Segure Ctrl enquanto clica</span></li>
+<li><b>Desenhar</b><span>Use o lápis da caixa para riscar a página. Vai junto na foto</span></li>
+<li><b>Trocar um texto</b><span>Dois cliques nele, com “Pedir mudança” ligado. Salva na hora</span></li>
+</ul></section>
+
+<section><h2>Versões</h2><ul>
+<li><b>Ver uma antiga</b><span>Clique nos riscos ao lado do título, ou no número</span></li>
+<li><b>Comparar</b><span>No menu do número, duas versões lado a lado</span></li>
+<li><b>Receber opções</b><span>Peça “me dá três opções” e fique com uma</span></li>
+<li><b>Salvar</b><span>PDF ou imagem, no menu de três pontos</span></li>
+</ul></section>
+
+<section><h2>Atalhos</h2><ul class="keys">
+<li><span>Buscar uma página</span><span><kbd>Ctrl</kbd><kbd>K</kbd></span></li>
+<li><span>Pedir uma mudança</span><span><kbd>Ctrl</kbd><kbd>E</kbd></span></li>
+<li><span>Mostrar ou esconder a lista</span><span><kbd>Ctrl</kbd><kbd>B</kbd></span></li>
+<li><span>Página anterior</span><span><kbd>Ctrl</kbd><kbd>PgUp</kbd></span></li>
+<li><span>Próxima página</span><span><kbd>Ctrl</kbd><kbd>PgDn</kbd></span></li>
+<li><span>Tela cheia</span><span><kbd>F11</kbd></span></li>
+</ul></section>
+
+<section><h2>Bom saber</h2><ul>
+<li><b>Sem internet</b><span>Tudo que a página usa vem junto com ela</span></li>
+<li><b>O que você digita</b><span>Fica durante as atualizações. Para guardar de vez, peça uma página com memória</span></li>
+<li><b>Apagar</b><span>Vai para a lixeira. Dá para desfazer na hora</span></li>
+</ul></section>
+</main>
+<script>
+for (const text of ['Compara essas duas opções numa página', 'Me mostra a arquitetura deste projeto em HTML', 'Transforma essa planilha num painel']) {
+  const row = document.createElement('li'), label = document.createElement('span'), button = document.createElement('button');
+  label.textContent = text;
+  label.style.color = 'var(--ink)';
+  button.textContent = 'Copiar';
+  button.setAttribute('aria-label', 'Copiar: ' + text);
+  button.onclick = () => {
+    const box = document.createElement('textarea');
+    box.value = text;
+    document.body.append(box);
+    box.select();
+    button.textContent = document.execCommand('copy') ? 'Copiado' : 'Não deu';
+    box.remove();
+    button.focus();
+    setTimeout(() => { button.textContent = 'Copiar'; }, 1600);
+  };
+  row.append(label, button);
+  document.getElementById('asks').append(row);
+}
+</script>
+</body>
+</html>

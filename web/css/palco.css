@@ -1,0 +1,112 @@
+/* página */
+#stage {
+  grid-column: 2;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border: solid var(--line);
+  border-width: 1px 0 0 1px;
+  border-top-left-radius: 10px;
+  overflow: hidden;
+}
+body.closed #stage {
+  border-left: 0;
+  border-radius: 0;
+}
+.slot {
+  position: absolute;
+  inset: 0;
+}
+#stage.duo {
+  background: var(--line);
+}
+#stage.duo #old-slot {
+  right: calc(50% + 1px);
+}
+#stage.duo #slot {
+  left: calc(50% + 1px);
+}
+.slot > b {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: var(--float);
+  box-shadow:
+    0 0 0 1px #383838,
+    0 6px 16px #0008;
+  font-weight: 600;
+  pointer-events: none;
+  white-space: nowrap;
+}
+#stage iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+/* sem pointer-events: none aqui: o WebKit decide onde a roda do mouse vale quando o quadro nasce e não
+   refaz a conta depois, e a página ficava sem rolar para sempre */
+#stage iframe.loading {
+  opacity: 0;
+}
+body.only {
+  grid-template: 0 minmax(0, 1fr) / 0 minmax(0, 1fr);
+}
+body.only :is(#bar, #side) {
+  visibility: hidden;
+  overflow: hidden;
+}
+body.only #stage {
+  border: 0;
+  border-radius: 0;
+}
+#empty {
+  grid-column: 1 / -1;
+  align-self: center;
+  justify-self: center;
+  max-width: 380px;
+  padding: 0 24px 72px;
+}
+#empty h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+#empty p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--soft);
+}
+/* linha fina no topo da página quando ela demora */
+#busy {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  overflow: hidden;
+}
+#busy::before {
+  content: '';
+  display: block;
+  width: 30%;
+  height: 100%;
+  background: var(--light);
+  animation: busy 900ms linear infinite;
+}
+@keyframes busy {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(334%);
+  }
+}

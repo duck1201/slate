@@ -1,0 +1,65 @@
+/* opções lado a lado: cada página é desenhada larga e reduzida, para parecer o que é */
+#options {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  gap: 12px;
+  padding: 16px;
+  background: var(--base);
+}
+.option {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#options.one .option:not(.big) {
+  display: none;
+}
+.option header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+}
+.option header b {
+  flex: none;
+  font-weight: 600;
+}
+.option header span {
+  flex: 1;
+  min-width: 0;
+  margin-left: 4px;
+  color: var(--soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.option .act {
+  height: 30px;
+}
+.option .main {
+  background: var(--ink);
+  color: var(--base);
+  font-weight: 600;
+}
+.option .main:hover {
+  background: #fff;
+  color: var(--base);
+}
+.option .view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+#stage .option iframe {
+  inset: auto;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}

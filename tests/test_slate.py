@@ -1,0 +1,544 @@
+import contextlib
+import http.client
+import io
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import slate
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name)
+        self.store = slate.Store(self.tmp / "acervo")
+
+    def page(self, body="<p>oi</p>", title="Relatório de Março", name="p.html"):
+        path = self.tmp / name
+        path.write_text(f"<!doctype html><title>{title}</title>{body}", "utf-8")
+        return path
+
+    def cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"SLATE_DIR": str(self.store.root)}),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            code = slate.main([str(arg) for arg in args])
+        return code, out.getvalue(), err.getvalue()
+
+    def html(self, page_id, number=None):
+        return (self.store.version_dir(page_id, number) / "index.html").read_text("utf-8")
+
+
+class PublishTest(Base):
+    def test_new_page_takes_title_from_html(self):
+        page, warnings = self.store.publish(self.page())
+        self.assertEqual((page["title"], page["live"], warnings), ("Relatório de Março", 1, []))
+        self.assertTrue(page["id"].startswith("relatorio-de-marco-"))
+
+    def test_svg_title_is_not_the_page_title(self):
+        path = self.tmp / "p.html"
+        path.write_text("<svg><title>ícone</title></svg>", "utf-8")
+        with self.assertRaises(slate.SlateError):
+            self.store.publish(path)
+
+    def test_republish_keeps_history_and_title(self):
+        page, _ = self.store.publish(self.page("um"))
+        again, _ = self.store.publish(self.page("dois", "Outro"), note="troca", page_id=page["id"], base=1)
+        self.assertEqual((again["live"], again["title"]), (2, "Relatório de Março"))
+        self.assertEqual(again["versions"][1]["note"], "troca")
+        self.assertIn("um", self.html(page["id"], 1))
+        self.assertIn("dois", self.html(page["id"]))
+
+    def test_stale_or_missing_base_publishes_nothing(self):
+        page, _ = self.store.publish(self.page("um"))
+        self.store.publish(self.page("dois"), page_id=page["id"], base=1)
+        with self.assertRaises(slate.Conflict):
+            self.store.publish(self.page("três"), page_id=page["id"], base=1)
+        with self.assertRaises(slate.SlateError):
+            self.store.publish(self.page("três"), page_id=page["id"])
+        self.assertEqual(self.store.get(page["id"])["live"], 2)
+        self.assertIn("dois", self.html(page["id"]))
+
+    def test_folder_skips_hidden_files_and_links(self):
+        site = self.tmp / "site"
+        (site / "img").mkdir(parents=True)
+        (site / "index.html").write_text("<title>Site</title><img src='img/a.svg'>", "utf-8")
+        (site / "img/a.svg").write_text("<svg/>", "utf-8")
+        (site / ".env").write_text("SENHA=1", "utf-8")
+        (site / "fora").symlink_to("/etc/hostname")
+        page, warnings = self.store.publish(site)
+        folder = self.store.version_dir(page["id"])
+        names = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+        self.assertEqual(names, ["img/a.svg", "index.html"])
+        self.assertEqual(len(warnings), 2)
+
+    def test_warns_about_what_will_not_load(self):
+        body = (
+            "<script src='https://cdn.exemplo/x.js'></script><img src='falta.png'>"
+            "<a href='https://exemplo.com'>ok</a><script>localStorage.x = 1</script>"
+        )
+        _, warnings = self.store.publish(self.page(body))
+        self.assertEqual(len(warnings), 3)
+
+    def test_restore_adds_a_version(self):
+        page, _ = self.store.publish(self.page("um"))
+        self.store.publish(self.page("dois"), page_id=page["id"], base=1)
+        self.assertEqual(self.store.restore(page["id"], 1)["live"], 3)
+        self.assertIn("um", self.html(page["id"]))
+        self.assertIn("dois", self.html(page["id"], 2))
+
+    def test_delete_and_recover(self):
+        page, _ = self.store.publish(self.page())
+        self.store.delete(page["id"])
+        self.assertEqual(self.store.list(), [])
+        self.store.recover(page["id"])
+        self.assertEqual([p["id"] for p in self.store.list()], [page["id"]])
+
+    def test_id_cannot_leave_the_store(self):
+        for bad in ("..", "../x", ".lixeira", "", "a/b"):
+            with self.assertRaises(slate.NotFound):
+                self.store.get(bad)
+
+
+class RequestTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.page_id = self.store.publish(self.page())[0]["id"]
+        self.program = Path(slate.__file__)
+
+    def wait(self):
+        process = subprocess.Popen(
+            [sys.executable, str(self.program), "esperar", self.page_id],
+            text=True,
+            env={**os.environ, "SLATE_DIR": str(self.store.root)},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        self.addCleanup(process.communicate)
+        self.addCleanup(process.kill)
+        return process
+
+    def until_listening(self):
+        for _ in range(100):
+            if self.store.listening(self.page_id):
+                return
+            time.sleep(0.05)
+        self.fail("ninguém ficou esperando")
+
+    def test_waiting_ends_when_a_request_arrives(self):
+        self.assertFalse(self.store.listening(self.page_id))
+        process = self.wait()
+        self.until_listening()
+        self.assertIsNone(process.poll())
+        self.store.ask(self.page_id, 1, [{"pedido": "deixa menor", "seletor": "#alvo", "trecho": "Comprar"}])
+        out, _ = process.communicate(timeout=5)
+        self.assertEqual(process.returncode, 0)
+        self.assertIn("PEDIDO 1: deixa menor", out)
+        self.assertIn(f"--id {self.page_id} --base 1 --atende 1", out)
+        self.assertEqual(self.store.requests(self.page_id)[0]["estado"], "entregue")
+        self.assertFalse(self.store.listening(self.page_id))
+
+    def test_one_request_can_point_to_several_elements(self):
+        self.store.ask(
+            self.page_id,
+            1,
+            [
+                {
+                    "pedido": "mesma altura",
+                    "elementos": [
+                        {"seletor": "#a", "trecho": "Um"},
+                        {"seletor": "#b", "trecho": "Dois"},
+                        {"seletor": ""},
+                        "x",
+                    ],
+                }
+            ],
+        )
+        text = self.cli("pedidos", self.page_id)[1]
+        self.assertIn("vale para 2 elementos", text)
+        self.assertIn("onde: #a", text)
+        self.assertIn("onde: #b", text)
+
+    def ask_about(self, **element):
+        self.store.ask(
+            self.page_id, self.store.get(self.page_id)["live"], [{"pedido": "deixa menor", "elementos": [element]}]
+        )
+        return self.cli("pedidos", self.page_id)[1]
+
+    def test_request_says_where_the_element_is_in_the_code(self):
+        body = (
+            '\n<style>\n.preco { color: red }\n</style>\n<p class="linha">a</p>\n<b class="linha preco">R$ 90</b>\n'
+            + '<p class="linha">x</p>\n' * 5
+        )
+        self.store.publish(self.page(body), page_id=self.page_id, base=1)
+        text = self.ask_about(
+            seletor="body > b",
+            trecho="R$ 90",
+            html='<b class="linha preco">R$ 90</b>',
+            especie="Texto",
+            medida="40×20 em x 8, y 8",
+            estilo="font: 700 16px",
+        )
+        self.assertIn('index.html:6  (texto "R$ 90")', text)
+        self.assertIn("index.html:3  (.preco no CSS)", text)
+        self.assertNotIn('class="linha")', text, "classe repetida não localiza nada")
+        self.assertIn("Texto 40×20 em x 8, y 8", text)
+        self.assertIn("estilo atual: font: 700 16px", text)
+
+    def test_request_stays_cheap_to_read(self):
+        long = '<div class="cartao">' + "<p>conteúdo repetido</p>" * 60 + "</div>"
+        self.store.publish(self.page(long), page_id=self.page_id, base=1)
+        text = self.ask_about(seletor="body > div", trecho="conteúdo repetido " * 15, html=long, especie="Área")
+        self.assertIn('html: <div class="cartao">\n', text)
+        self.assertLess(len(text), 1200)
+
+    def test_embedded_font_is_reported(self):
+        body = "<style>@font-face{src:url(data:font/woff2;base64," + "A" * 20_000 + ")}</style>"
+        self.assertTrue(any("fonte embutida" in warning for warning in self.store.publish(self.page(body))[1]))
+
+    def test_repeated_complaint_brings_the_earlier_ones(self):
+        self.ask_about(seletor="main > div")
+        self.store.ask(self.page_id, 1, [{"pedido": "outro canto", "seletor": "footer"}])
+        self.store.publish(self.page(), page_id=self.page_id, base=1, done=[1, 2])
+        self.store.ask(self.page_id, 1, [{"pedido": "ainda ruim", "seletor": "main > div > b"}])
+        text = self.cli("pedidos", self.page_id)[1]
+        self.assertIn("v2: deixa menor", text)
+        self.assertNotIn("outro canto", text)
+        self.assertIn("visto na v1: confira se a v2", text)
+
+    def test_earlier_request_from_another_tab_is_not_the_same_place(self):
+        wish = {"pedido": "apertado", "seletor": "main > div", "contexto": "aba aberta: DPI; tela 900×700"}
+        self.store.ask(self.page_id, 1, [wish])
+        self.store.publish(self.page(), page_id=self.page_id, base=1, done=[1])
+        self.store.ask(self.page_id, 2, [{**wish, "pedido": "vazio", "contexto": "aba aberta: Macros; tela 900×700"}])
+        self.assertNotIn("apertado", self.cli("pedidos", self.page_id)[1])
+
+    def test_photo_travels_with_the_request_and_leaves_when_done(self):
+        photos = self.store.root / ".fotos"
+        photos.mkdir()
+        (photos / "0123456789abcdef.png").write_bytes(b"png")
+        (self.tmp / "fora.png").write_bytes(b"segredo")
+        self.store.ask(
+            self.page_id, 1, [{"pedido": "um", "foto": "0123456789abcdef"}, {"pedido": "dois", "foto": "../../fora"}]
+        )
+        kept = self.store.photo_path(self.page_id, 1)
+        text = self.cli("pedidos", self.page_id)[1]
+        self.assertEqual(text.count("foto (abra"), 1)
+        self.assertIn(str(kept), text)
+        self.assertTrue((self.tmp / "fora.png").exists())
+        self.store.publish(self.page(), page_id=self.page_id, base=1, done=[1, 2])
+        self.assertFalse(kept.exists())
+
+    def test_only_one_session_waits_per_page(self):
+        self.wait()
+        self.until_listening()
+        second = self.wait()
+        _, err = second.communicate(timeout=5)
+        self.assertEqual(second.returncode, 1)
+        self.assertIn("outra sessão já está esperando", err)
+
+    def test_pending_requests_can_be_read_later_and_again(self):
+        self.store.ask(self.page_id, 1, [{"pedido": "um"}])
+        self.assertEqual(len(self.store.take_requests(self.page_id, only_new=False)), 1)
+        self.assertEqual(self.store.take_requests(self.page_id), [])
+        self.assertEqual(len(self.store.take_requests(self.page_id, only_new=False)), 1)
+
+    def test_publishing_marks_only_the_requests_it_names(self):
+        self.store.ask(self.page_id, 1, [{"pedido": "um"}, {"pedido": "dois"}])
+        with self.assertRaises(slate.NotFound):
+            self.store.publish(self.page(), page_id=self.page_id, base=1, done=[9])
+        self.assertEqual(self.store.get(self.page_id)["live"], 1)
+        self.store.publish(self.page(), page_id=self.page_id, base=1, done=[2])
+        self.assertEqual([item["estado"] for item in self.store.requests(self.page_id)], ["novo", "feito"])
+
+    def test_malformed_requests_are_refused(self):
+        for bad in ([], [{"pedido": " "}], ["x"], None, [{"pedido": "x"}] * 51):
+            with self.assertRaises(slate.SlateError):
+                self.store.ask(self.page_id, 1, bad)
+        with self.assertRaises(slate.NotFound):
+            self.store.ask(self.page_id, 7, [{"pedido": "x"}])
+        self.assertEqual(self.store.requests(self.page_id), [])
+
+
+class OptionsTest(Base):
+    def offer(self, **extra):
+        page = self.store.publish(self.page("atual"))[0]
+        self.store.ask(page["id"], 1, [{"pedido": "me dá opções"}])
+        sources = [self.page(f"caminho {letter}", name=f"{letter}.html") for letter in "xyz"]
+        return self.store.offer(sources, ["Clara", "", "Densa"], page_id=page["id"], base=1, done=[1], **extra)[0]
+
+    def test_offer_keeps_the_page_until_someone_chooses(self):
+        page = self.offer()
+        self.assertEqual((page["live"], [item["key"] for item in page["options"]["items"]]), (1, ["a", "b", "c"]))
+        self.assertIn("atual", self.html(page["id"]))
+        self.assertEqual(self.store.requests(page["id"])[0]["estado"], "novo")
+
+    def test_choice_becomes_the_version_and_tells_the_session(self):
+        page_id = self.offer()["id"]
+        page = self.store.choose(page_id, "c")
+        self.assertEqual((page["live"], page["versions"][-1]["note"]), (2, "Opção C: Densa"))
+        self.assertIn("caminho z", self.html(page_id))
+        self.assertNotIn("options", self.store.get(page_id))
+        self.assertFalse((self.store.root / page_id / "opcoes").exists())
+        _, text, _ = self.cli("pedidos", page_id)
+        self.assertIn('ESCOLHA: a pessoa ficou com "Opção C: Densa", que já virou a v2', text)
+        self.assertEqual([item["estado"] for item in self.store.requests(page_id)], ["feito", "feito"])
+
+    def test_new_version_drops_options_about_the_old_one(self):
+        page_id = self.offer()["id"]
+        self.store.publish(self.page("nova"), page_id=page_id, base=1)
+        with self.assertRaises(slate.NotFound):
+            self.store.choose(page_id, "a")
+
+    def test_new_page_can_start_from_options(self):
+        code, _, _ = self.cli(
+            "opcoes",
+            self.page("um", name="a.html"),
+            self.page("dois", name="b.html"),
+            "--titulo",
+            "Capa",
+            "--nota",
+            "Um",
+            "--nota",
+            "Dois",
+            "--sem-abrir",
+        )
+        self.assertEqual(code, 0)
+        page = self.store.list()[0]
+        self.assertEqual((page["title"], page["live"], len(page["options"]["items"])), ("Capa", 1, 2))
+        self.assertEqual(self.cli("opcoes", self.page(), "--titulo", "Só uma")[0], 1)
+
+
+class EditTextTest(Base):
+    def edit(self, body, before, after):
+        page = self.store.publish(self.page(body))[0]
+        self.store.edit_text(page["id"], 1, before, after)
+        return self.html(page["id"])
+
+    def test_plain_text_is_replaced_and_escaped(self):
+        html = self.edit(
+            "<h1>\n  Preços &amp; prazos\n</h1><p title='Preços & prazos'>x</p>", "Preços & prazos", "Só <b> & prazo"
+        )
+        self.assertIn("Só &lt;b&gt; &amp; prazo", html)
+        self.assertIn("title='Preços & prazos'", html)
+
+    def test_text_inside_a_script_string(self):
+        self.assertIn("nome = 'Rato'", self.edit("<script>let nome = 'Mouse'</script>", "Mouse", "Rato"))
+
+    def test_unsafe_or_ambiguous_edits_are_refused(self):
+        for body, before, after in (
+            ("<p>Oi</p><b>Oi</b>", "Oi", "Olá"),
+            ("<p>a <b>b</b></p>", "a b", "c"),
+            ("<script>let nome = 'Mouse'</script>", "Mouse", "D'água"),
+            ("<!-- <p>Oi</p> -->", "Oi", "Olá"),
+        ):
+            with self.assertRaises(slate.NotEditable):
+                self.edit(body, before, after)
+
+    def test_edit_over_a_newer_version_is_a_conflict(self):
+        page = self.store.publish(self.page("<p>Oi</p>"))[0]
+        self.store.publish(self.page("<p>Oi</p>"), page_id=page["id"], base=1)
+        with self.assertRaises(slate.Conflict):
+            self.store.edit_text(page["id"], 1, "Oi", "Olá")
+
+
+class MemoryTest(Base):
+    def test_memory_survives_versions_and_is_readable(self):
+        page = self.store.publish(self.page())[0]
+        self.assertEqual(self.store.memory(page["id"]), {})
+        self.store.remember(page["id"], {"campos": [{"onde": "#a", "valor": True}]})
+        self.store.publish(self.page(), page_id=page["id"], base=1)
+        self.assertIn('"#a"', self.cli("memoria", page["id"])[1])
+        with self.assertRaises(slate.SlateError):
+            self.store.remember(page["id"], {"x": "a" * slate.MAX_MEMORY})
+
+
+class SaveTest(Base):
+    def test_page_becomes_pdf_and_png(self):
+        page = self.store.publish(self.page("<h1>Relatório</h1><div style='height:2000px'></div>"))[0]
+        pdf, png = self.tmp / "r.pdf", self.tmp / "r.png"
+        self.assertEqual(self.cli("salvar", page["id"], pdf)[0], 0)
+        self.assertTrue(pdf.read_bytes().startswith(b"%PDF"))
+        self.assertEqual(
+            subprocess.run(["pdfinfo", pdf], capture_output=True, text=True).stdout.split("Pages:")[1].split()[0], "1"
+        )
+        self.assertEqual(self.cli("salvar", page["id"], png)[0], 0)
+        width, height = (int.from_bytes(png.read_bytes()[at : at + 4]) for at in (16, 20))
+        self.assertEqual(width, 1280)
+        self.assertGreater(height, 2000)
+        self.assertEqual(self.cli("salvar", page["id"], png)[0], 1, "não sobrescreve")
+        self.assertEqual(self.cli("salvar", page["id"], self.tmp / "r.doc")[0], 1)
+
+    def test_install_writes_the_menu_entry(self):
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(self.tmp / "dados")}):
+            self.assertEqual(self.cli("instalar")[0], 0)
+        self.assertIn("StartupWMClass=slate", (self.tmp / "dados/applications/slate.desktop").read_text("utf-8"))
+
+
+class ProjectTest(Base):
+    def test_project_is_the_git_root_or_the_folder(self):
+        inner = self.tmp / "MouseHub/src/ui"
+        inner.mkdir(parents=True)
+        self.assertEqual(slate.project_name(inner), "ui")
+        (self.tmp / "MouseHub/.git").mkdir()
+        self.assertEqual(slate.project_name(inner), "MouseHub")
+        self.assertEqual(slate.project_name(Path.home()), "")
+
+    def test_old_page_gains_a_project_and_keeps_it(self):
+        page_id = self.store.publish(self.page())[0]["id"]
+        self.store.publish(self.page(), page_id=page_id, base=1, project="A")
+        self.store.publish(self.page(), page_id=page_id, base=2, project="B")
+        self.assertEqual(self.store.get(page_id)["project"], "A")
+
+
+class WindowStateTest(Base):
+    def test_remembers_size_and_list(self):
+        state = {"largura": 900, "altura": 700, "maximizada": True, "lista": False}
+        slate.save_window_state(self.store, state)
+        self.assertEqual(slate.load_window_state(self.store), state)
+
+    def test_broken_file_falls_back(self):
+        for broken in ("{", "[]", '{"largura": "x", "altura": null, "lista": 3}'):
+            (self.store.root / ".janela.json").write_text(broken, "utf-8")
+            self.assertEqual(slate.load_window_state(self.store), slate.WINDOW_DEFAULTS)
+
+
+class DamageTest(Base):
+    def test_one_broken_page_does_not_take_down_the_others(self):
+        good, bad, odd = (self.store.publish(self.page(title=title))[0]["id"] for title in ("Boa", "Ruim", "Torta"))
+        (self.store.root / bad / "meta.json").write_text("", "utf-8")
+        (self.store.root / odd / "meta.json").write_text('{"id": "torta"}', "utf-8")
+        self.assertEqual([page["id"] for page in self.store.list()], [good])
+        with self.assertRaises(slate.SlateError):
+            self.store.get(bad)
+        self.assertEqual(self.cli("ver", bad)[0], 1)
+
+
+class CommandTest(Base):
+    def test_publish_conflict_and_export(self):
+        code, out, _ = self.cli("publicar", self.page("um"), "--sem-abrir")
+        page_id = out.splitlines()[0].removeprefix("id: ")
+        self.assertEqual((code, out.splitlines()[1]), (0, "versao: 1"))
+        code, _, err = self.cli("publicar", self.page(), "--id", page_id, "--base", 9, "--sem-abrir")
+        self.assertEqual(code, 3)
+        self.assertIn("versão atual é 1", err)
+        self.assertEqual(self.cli("exportar", page_id, self.tmp / "saida")[0], 0)
+        self.assertIn("um", (self.tmp / "saida/index.html").read_text("utf-8"))
+        self.assertIn(page_id, self.cli("listar")[1])
+
+
+class ServerTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.server = slate.Server(self.store).start()
+        self.addCleanup(self.server.stop)
+
+    def ask(self, method, path, body=None, headers=None):
+        link = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        self.addCleanup(link.close)
+        link.request(method, path, body, headers or {})
+        reply = link.getresponse()
+        return reply, reply.read()
+
+    def test_page_is_served_isolated(self):
+        page, _ = self.store.publish(self.page("conteúdo"))
+        reply, body = self.ask("GET", f"/a/{page['id']}/1/")
+        policy = reply.headers["Content-Security-Policy"]
+        self.assertEqual(reply.status, 200)
+        self.assertIn("conteúdo", body.decode())
+        self.assertIn("sandbox allow-scripts", policy)
+        self.assertNotIn("allow-same-origin", policy)
+        self.assertIn(f"/a/{page['id']}/1/ ", policy)
+
+    def test_path_cannot_leave_the_version(self):
+        page, _ = self.store.publish(self.page())
+        for path in ("../meta.json", "%2e%2e/meta.json", "..%2f..%2f.lock"):
+            self.assertEqual(self.ask("GET", f"/a/{page['id']}/1/{path}")[0].status, 404)
+
+    def test_answers_do_not_wait_for_delayed_ack(self):
+        link = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        self.addCleanup(link.close)
+        times = []
+        for _ in range(15):
+            start = time.perf_counter()
+            link.request("GET", "/api/paginas")
+            link.getresponse().read()
+            times.append(time.perf_counter() - start)
+        self.assertLess(sorted(times)[7], 0.025)
+
+    def test_malformed_length_is_answered(self):
+        for length in ("abc", "-1"):
+            with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=3) as link:
+                link.sendall(
+                    f"POST /api/paginas/x/apagar HTTP/1.1\r\nHost: 127.0.0.1:{self.server.server_port}\r\n"
+                    f"X-Slate: 1\r\nContent-Length: {length}\r\n\r\n".encode()
+                )
+                self.assertIn(b" 400 ", link.recv(200))
+
+    def test_broken_requests_file_does_not_hide_the_list(self):
+        page, _ = self.store.publish(self.page())
+        (self.store.root / page["id"] / "pedidos.json").write_text("{", "utf-8")
+        reply, body = self.ask("GET", "/api/paginas")
+        self.assertEqual((reply.status, len(json.loads(body))), (200, 1))
+
+    def test_foreign_host_is_refused(self):
+        self.assertEqual(self.ask("GET", "/api/paginas", headers={"Host": "site.exemplo"})[0].status, 403)
+
+    def test_changes_need_the_viewer_header(self):
+        page, _ = self.store.publish(self.page())
+        path = f"/api/paginas/{page['id']}/apagar"
+        self.assertEqual(self.ask("POST", path)[0].status, 403)
+        self.assertEqual(len(self.store.list()), 1)
+        self.assertEqual(self.ask("POST", path, headers={"X-Slate": "1"})[0].status, 200)
+        self.assertEqual(self.store.list(), [])
+
+    def test_requests_by_api_need_the_viewer_header(self):
+        page, _ = self.store.publish(self.page())
+        path, body = f"/api/paginas/{page['id']}/pedir", json.dumps({"numero": 1, "pedidos": [{"pedido": "x"}]})
+        self.assertEqual(self.ask("POST", path, body)[0].status, 403)
+        self.assertEqual(self.store.requests(page["id"]), [])
+        reply, data = self.ask("POST", path, body, {"X-Slate": "1"})
+        self.assertEqual((reply.status, json.loads(data)["ouvindo"]), (200, False))
+        self.assertEqual(self.ask("POST", path, "[]", {"X-Slate": "1"})[0].status, 400)
+
+    def test_bridge_goes_only_to_the_window_copy(self):
+        page, _ = self.store.publish(self.page())
+        self.assertIn(b"<script>", self.ask("GET", f"/a/{page['id']}/1/")[1])
+        self.assertNotIn(b"<script>", self.ask("GET", f"/a/{page['id']}/1/index.html")[1])
+        self.assertNotIn("<script>", self.html(page["id"]))
+
+    def test_restore_by_api(self):
+        page, _ = self.store.publish(self.page("um"))
+        self.store.publish(self.page("dois"), page_id=page["id"], base=1)
+        path, headers = f"/api/paginas/{page['id']}/restaurar", {"X-Slate": "1"}
+        self.assertEqual(self.ask("POST", path, "{}", headers)[0].status, 400)
+        reply, body = self.ask("POST", path, json.dumps({"versao": 1}), headers)
+        self.assertEqual((reply.status, json.loads(body)["live"]), (200, 3))
+
+    def test_publishing_notifies_the_open_window(self):
+        link = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        self.addCleanup(link.close)
+        link.request("GET", "/api/eventos")
+        stream = link.getresponse()
+        self.addCleanup(stream.close)
+        lines = iter(stream.readline, b"")
+        self.assertEqual(next(line for line in lines if line.startswith(b"data")), b"data: pronto\n")
+        self.store.publish(self.page())
+        self.assertEqual(next(line for line in lines if line.startswith(b"data")), b"data: mudou\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

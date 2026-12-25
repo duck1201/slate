@@ -1,0 +1,169 @@
+/* barra */
+/* margens: todo texto da lateral começa a 16px da borda; título e página, a 16px da divisória */
+#bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px 0 9px;
+  min-width: 0;
+}
+#brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  width: calc(var(--side) - 5px);
+  color: var(--soft);
+  font-weight: 600;
+  position: relative;
+}
+body.closed #brand,
+body.bare #brand {
+  width: auto;
+}
+#brand span {
+  position: absolute;
+  left: 36px;
+  transition:
+    opacity 160ms var(--ease),
+    transform 240ms var(--ease);
+}
+body.closed #brand span {
+  opacity: 0;
+  transform: translateX(-14px);
+  pointer-events: none;
+}
+#toggle svg path {
+  transition: transform 240ms var(--ease);
+}
+body.closed #toggle svg path {
+  transform: translateX(-2px);
+}
+body.bare :is(#toggle, #head, #tools, #side) {
+  display: none !important;
+}
+body.bare #brand span {
+  left: 8px;
+}
+#head {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#title {
+  margin: 0 2px 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.icon,
+.chip,
+.act {
+  flex: none;
+  height: 28px;
+  border-radius: 6px;
+  transition: transform 120ms var(--ease);
+}
+.icon {
+  width: 30px;
+  display: grid;
+  place-items: center;
+  color: var(--soft);
+}
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px 0 8px;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.chip svg {
+  width: 12px;
+  height: 12px;
+}
+.act {
+  padding: 0 10px;
+  white-space: nowrap;
+  color: var(--soft);
+}
+.icon:hover,
+.chip:hover,
+.act:hover,
+[aria-expanded='true']:is(.chip, #more) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.icon:active,
+.chip:active,
+.act:active {
+  transform: scale(0.96);
+}
+#version.past {
+  color: var(--light);
+}
+/* cada versão é um risco de giz: o aceso é o que está na tela */
+#ticks {
+  display: flex;
+  flex: none;
+  margin-left: 6px;
+}
+#ticks button {
+  display: grid;
+  place-items: center;
+  width: 9px;
+  height: 28px;
+  padding: 0;
+}
+#ticks button::before {
+  content: '';
+  width: 2px;
+  height: 10px;
+  border-radius: 1px;
+  background: #555;
+  transition: transform 120ms var(--ease);
+}
+#ticks button:hover::before {
+  background: var(--ink);
+  transform: scaleY(1.6);
+}
+#ticks .on::before {
+  background: var(--ink);
+  transform: scaleY(1.6);
+}
+#ticks.past .on::before {
+  background: var(--light);
+}
+#restore {
+  background: var(--ink);
+  color: var(--base);
+  font-weight: 600;
+}
+#restore:hover {
+  background: #fff;
+  color: var(--base);
+}
+#past {
+  display: flex;
+  gap: 2px;
+}
+#requests {
+  margin-right: 4px;
+}
+#controls {
+  display: flex;
+  gap: 2px;
+  margin-left: 6px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+}
+#tools {
+  display: flex;
+  gap: 2px;
+}

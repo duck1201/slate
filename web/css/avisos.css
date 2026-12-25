@@ -1,0 +1,63 @@
+/* avisos: moram na barra; só flutuam na tela cheia e na janela estreita */
+#toast,
+#hint,
+#pen {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 48vw;
+  margin-right: 6px;
+  white-space: nowrap;
+  transition:
+    opacity 180ms var(--ease),
+    transform 180ms var(--ease),
+    display 180ms allow-discrete;
+}
+:is(#toast, #hint, #pen)[hidden] {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+}
+@starting-style {
+  #toast,
+  #hint,
+  #pen {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+:is(#toast, #hint, #pen) span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#toast.bad span {
+  color: var(--danger);
+}
+body.only :is(#toast, #pen) {
+  visibility: visible;
+  position: fixed;
+  z-index: 4;
+  left: 50%;
+  bottom: 24px;
+  margin: 0 0 0 -160px;
+  min-width: 320px;
+  justify-content: center;
+  padding: 6px 8px 6px 14px;
+  border-radius: 10px;
+  background: var(--float);
+  box-shadow:
+    0 0 0 1px #383838,
+    0 12px 32px #000a;
+}
+#toast span {
+  padding-right: 8px;
+}
+#toast button {
+  color: var(--ink);
+  font-weight: 600;
+}
+#toast button:hover {
+  background: #303030;
+}
