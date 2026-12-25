@@ -105,6 +105,16 @@ def last_change(page, item):
         yield f"  última mudança, {round(minutes)} min antes (v{seen['n']}): {seen['note'][:200]}"
 
 
+def offered_options(store, page_id):
+    """Quem manda uma página que está mostrando opções está falando delas."""
+    items = store.get(page_id).get("options", {}).get("items", [])
+    if items:
+        yield "  ela está oferecendo opções, e era isso que a pessoa via:"
+    for item in items:
+        note = f" ({item['note']})" if item["note"] else ""
+        yield f"    {item['key'].upper()}{note}: {store.option_dir(page_id, item['key'])}"
+
+
 def describe_request(store, page, item, history):
     lines = ["", f"PEDIDO {item['n']}: {item['pedido'] or '(mandou só o material, sem comentário)'}"]
     source = item.get("origem")
@@ -131,6 +141,8 @@ def describe_request(store, page, item, history):
         with contextlib.suppress(NotFound):  # ela pode ter sido apagada
             folder = store.version_dir(owner, source["versao"])
             lines.append(f"  arquivos dela: {folder}")
+            if not option and not item["seletor"]:
+                lines += offered_options(store, owner)
     if option:
         with contextlib.suppress(NotFound):  # as opções podem já ter saído de cena
             folder = store.option_dir(owner, option)

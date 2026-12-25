@@ -61,7 +61,7 @@ O que vem em cada pedido:
 - **`código:`** linhas prováveis na versão atual. **`estilo atual:`** o valor de onde você está saindo.
 - **`pedidos anteriores nesta região:`** se for o mesmo assunto, aquilo não bastou. Mude de abordagem em
   vez de repetir o ajuste mais forte; na terceira vez, ofereça opções.
-- **`veio de outra página`** ele te mandou algo de outra sessão como material: leia os `arquivos dela`, não a altere.
+- **`veio de outra página`** ele te mandou algo de outra sessão como material: leia os `arquivos dela`, não a altere. Se ela mostrava opções, elas vêm listadas: "esses modelos" são elas.
 - **`RESPOSTA`** é do usuário, à pergunta que você fez na página. Aplique e publique.
 - **`ESCOLHA:`** ele ficou com uma opção, que já é a versão atual. Siga a partir dela.
 

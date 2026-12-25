@@ -3,6 +3,7 @@ import http.client
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -15,6 +16,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import slate
+from app.assets import WEB
 from app.covers import Covers
 from app.disk import Disk
 from app.exporting import draw_cover
@@ -155,6 +157,23 @@ class RequestTest(Base):
         self.assertEqual(self.store.requests(self.page_id)[0]["estado"], "entregue")
         self.assertFalse(self.store.listening(self.page_id))
 
+    def test_waiting_follows_an_update_of_the_program(self):
+        """A espera dura horas: se o programa muda no meio, quem responde é o novo, não o que ficou na memória."""
+        home = self.tmp / "programa"
+        for part in ("app", "web", "fontes"):
+            shutil.copytree(self.program.parent / part, home / part, ignore=shutil.ignore_patterns("__pycache__"))
+        self.program = Path(shutil.copy(self.program, home))
+        process = self.wait()
+        self.until_listening()
+        time.sleep(0.5)
+        report = home / "app/report.py"
+        report.write_text(report.read_text("utf-8").replace('f"PEDIDO {', 'f"PEDIDO NOVO {'), "utf-8")
+        time.sleep(6)
+        self.assertIsNone(process.poll())
+        self.assertTrue(self.store.listening(self.page_id))
+        self.store.ask(self.page_id, 1, [{"pedido": "deixa menor"}])
+        self.assertIn("PEDIDO NOVO 1: deixa menor", process.communicate(timeout=5)[0])
+
     def test_one_request_can_point_to_several_elements(self):
         self.store.ask(
             self.page_id,
@@ -265,6 +284,16 @@ class RequestTest(Base):
         self.assertIn("o vão: 148 px de largura, entre A e B", text)
         self.assertIn("dentro de: main", text)
 
+    def test_page_handed_over_while_offering_options_brings_them_along(self):
+        """ "Usa esses modelos de referência", com as opções na tela: sem isto só chegava a página de antes delas."""
+        other = self.store.publish(self.page(title="Banner"))[0]["id"]
+        self.store.offer([self.page("um"), self.page("dois")], ["Coruja", "Lua"], page_id=other, base=1)
+        self.store.hand(other, 1, [{"pedido": "usa esses modelos"}], self.page_id)
+        text = self.cli("pedidos", self.page_id)[1]
+        self.assertIn("ela está oferecendo opções", text)
+        self.assertIn(f"A (Coruja): {self.store.option_dir(other, 'a')}", text)
+        self.assertIn(f"B (Lua): {self.store.option_dir(other, 'b')}", text)
+
     def test_something_from_one_page_can_be_handed_to_the_session_of_another(self):
         other = self.store.publish(self.page("<img id=foto src=a.png>", title="Mouse"))[0]["id"]
         (self.store.root / ".fotos").mkdir()
@@ -286,6 +315,7 @@ class RequestTest(Base):
             'código: index.html:1  (id="foto")',
         ):
             self.assertIn(part, text)
+        self.assertNotIn("opções", text)
         self.store.hand(other, 1, [{"pedido": " "}], self.page_id)
         self.assertIn("PEDIDO 2: (mandou só o material, sem comentário)", self.cli("pedidos", self.page_id)[1])
         with self.assertRaises(slate.SlateError):
@@ -552,7 +582,11 @@ class SaveTest(Base):
         with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(self.tmp / "dados")}):
             self.assertEqual(self.cli("instalar")[0], 0)
         self.assertIn("StartupWMClass=slate", (self.tmp / "dados/applications/slate.desktop").read_text("utf-8"))
-        self.assertIn("<svg", (self.tmp / "dados/icons/hicolor/scalable/apps/slate.svg").read_text("utf-8"))
+        icon = (self.tmp / "dados/icons/hicolor/scalable/apps/slate.svg").read_text("utf-8")
+        self.assertIn("<svg", icon)
+        corner = re.search(r'<symbol id="i-mark".*?</symbol>', (WEB / "index.html").read_text("utf-8"), re.S)[0]
+        shapes = re.findall(r' d="([^"]+)"', icon)
+        self.assertEqual((len(shapes), re.findall(r' d="([^"]+)"', corner)), (2, shapes))  # a marca é uma só
 
 
 class CoverTest(Base):
