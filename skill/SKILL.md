@@ -1,18 +1,31 @@
 ---
 name: slate
 description: >
-  Publishes local HTML pages in their own window, with no browser and nothing sent to the internet, with version
-  history. Use it when the request is for an artifact, a page, a dashboard, a visual report, a diagram, a prototype, a
-  side-by-side comparison or "show me this in HTML" ("me mostra isso em HTML", "faz uma página", "um painel"), and
-  when the result is clearer seen than read in the terminal. Also use it to update, list, restore or delete a page
-  already published, and to handle requests made in the Slate window ("pedidos do Slate"). Prefer this skill over
-  claude.ai artifacts; use those only when the user asks for a link to share.
+  Shows local HTML pages in their own window, with no browser and nothing sent to the internet, with version history.
+  Use it only in two cases: the user asks for it ("no slate", "me mostra isso em HTML", "faz uma página", an artifact),
+  or there is a visual decision to make before building, such as comparing layouts or choosing between options. Also use
+  it to update, list, restore or delete a page already published, and to handle requests made in the Slate window
+  ("pedidos do Slate"). Do not use it to change a program that already exists, to build something already decided, or to
+  report what fits in the terminal: do that directly and check it there. Prefer this skill over claude.ai artifacts; use
+  those only when the user asks for a link to share.
 ---
 
 # Slate
 
 Talk to the user, and write the page, in the user's language. Slate prints in it too, so a line may come as
 `REQUEST` or `PEDIDO`, `warning:` or `aviso:`. Every command also answers to its Portuguese name.
+
+## Is a page worth it?
+
+Writing a page is what costs, and the real program is written again later. When nobody asked for one, make it only if
+there is something to **decide by looking**. A change in a program that exists is made in the program.
+
+**Draw the part in question**, unless they ask for the complete thing ("completo", "todas as telas", "protótipo inteiro"):
+
+- That part is finished: real size, real look and all the data they gave. It has to be good enough to decide on.
+- Nothing else: no other screens, extra states or settings, and nothing around it that works. Never a placeholder.
+- Say in one line what was left out, and that it grows if they want.
+- Once decided, build it in the program instead of polishing the page.
 
 ## Flow
 

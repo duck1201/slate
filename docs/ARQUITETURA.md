@@ -68,6 +68,11 @@ O executável leva dentro a interface, a fonte, os textos e a skill.
   o conteúdo. Medido em 26/12/2026 com uma página de 147 KB, 3 rodadas de cada lado, no Sonnet 5.6: o material lido caiu
   de 39 para 25 mil tokens, com os mesmos 10 acertos em 10. Ao mexer em `report.rs` ou na skill para gastar menos, repita
   a comparação.
+- **Quando a skill abre uma página:** só se a pessoa pedir ou houver algo a decidir olhando, e só o pedaço em questão.
+  Medido em 26/12/2026. Gatilho, com 14 mensagens de fronteira e 3 rodadas no Sonnet 5.6: a descrição nova acertou todas; a
+  antiga abria página para "monta um painel com o uso de disco". Uma tela de um produto, com 2 rodadas no Opus 5.6: de 17,0
+  para 13,3 mil tokens de saída, sem perder nada do que foi pedido. Em páginas pequenas não economiza. Um limite em KB foi
+  testado e saiu: não economizava e fazia sumir dado que a pessoa tinha dado.
 - **PDF leve:** sombra borrada vira uma imagem transparente do tamanho da folha, e o navegador trava a cada zoom. Com
   várias telas, cada folha é uma imagem no dobro do tamanho; com uma só, é o PDF do WebKit sem as sombras, e o texto
   continua sendo texto.
