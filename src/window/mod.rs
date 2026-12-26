@@ -236,7 +236,7 @@ impl Slate {
         url: &str,
     ) -> Result<Self> {
         let failed = |error: &dyn std::fmt::Display| Error::new(tr!("no_window", reason = error));
-        let window = WindowBuilder::new()
+        let window = system::marked(WindowBuilder::new())
             .with_title("Slate")
             .with_inner_size(LogicalSize::new(state.largura, state.altura))
             .with_min_inner_size(LogicalSize::new(480, 360))

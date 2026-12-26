@@ -7,7 +7,7 @@ use crate::export::{Look, Scene};
 use crate::store::Store;
 use crate::tr;
 use std::path::Path;
-use tao::window::Window;
+use tao::window::{Window, WindowBuilder};
 use wry::{NewWindowResponse, WebView, WebViewBuilder};
 
 pub const SYSTEM_BAR: bool = true;
@@ -22,6 +22,23 @@ pub fn prepare() {
         let folder = crate::store::data_folder().join("slate/.webview2");
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", folder);
     }
+}
+
+/// No Windows, a barra da janela e a de tarefas mostram o ícone que build.rs pôs no executável.
+pub fn marked(window: WindowBuilder) -> WindowBuilder {
+    #[cfg(windows)]
+    {
+        use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+        let icon = |side: u32| {
+            let size = tao::dpi::PhysicalSize::new(side, side);
+            tao::window::Icon::from_resource(1, Some(size)).ok()
+        };
+        window
+            .with_window_icon(icon(32))
+            .with_taskbar_icon(icon(256))
+    }
+    #[cfg(not(windows))]
+    window
 }
 
 pub fn controls() -> Vec<&'static str> {

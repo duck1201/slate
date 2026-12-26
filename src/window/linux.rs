@@ -27,7 +27,7 @@ use std::rc::Rc;
 use std::thread::{JoinHandle, spawn};
 use std::time::{Duration, Instant};
 use tao::platform::unix::WindowExtUnix;
-use tao::window::Window;
+use tao::window::{Window, WindowBuilder};
 use webkit2gtk::{
     DownloadExt, HardwareAccelerationPolicy, InputMethodContextExt, LoadEvent,
     NavigationPolicyDecision, NavigationPolicyDecisionExt, PolicyDecisionExt, PolicyDecisionType,
@@ -68,6 +68,11 @@ pub fn escape_leaves_full(full: bool) {
 pub fn prepare() {
     glib::set_prgname(Some("slate")); // é por este nome que o GNOME liga a janela ao ícone
     glib::set_application_name("Slate");
+}
+
+/// O ícone vem do menu de aplicativos, pelo nome do programa.
+pub fn marked(window: WindowBuilder) -> WindowBuilder {
+    window
 }
 
 /// Os botões da barra que a pessoa escolheu no sistema.

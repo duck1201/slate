@@ -3,6 +3,17 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org).
 
+## [1.0.2] - 2026-12-26
+
+### Added
+
+- On Windows, the mark of Slate on the program, the window, the taskbar and the installer.
+
+### Fixed
+
+- On Windows, updating or removing works with the window open or a session waiting, and removing takes the Claude Code skill
+  along. Your pages stay.
+
 ## [1.0.1] - 2026-12-26
 
 ### Added
@@ -33,5 +44,6 @@ First public release.
 
 - Pages run isolated: no internet, no access to files or to each other. This also holds while a cover, PDF or image is drawn.
 
+[1.0.2]: https://github.com/duck1201/slate/releases/tag/v1.0.2
 [1.0.1]: https://github.com/duck1201/slate/releases/tag/v1.0.1
 [1.0.0]: https://github.com/duck1201/slate/releases/tag/v1.0.0

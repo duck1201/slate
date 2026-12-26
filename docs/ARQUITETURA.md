@@ -15,7 +15,7 @@ publicada) fica atrás de um adaptador, e só ele sabe as manhas.
 | `web/ponte/`  | Os módulos que entram em cada página servida à janela                                                   |
 | `icones/`     | O ícone do programa                                                                                     |
 | `skill/`      | O que ensina o Claude Code a usar o Slate                                                               |
-| `pacotes/`    | O que monta os pacotes: `linux.sh` faz todos os de Linux, e `windows.iss`, o instalador do Windows |
+| `pacotes/`    | O que monta os pacotes: `linux.sh` faz todos os de Linux, `windows.iss`, o instalador do Windows, e `imagens.py`, o ícone e as imagens dele |
 | `tests/`      | Comandos e servidor, interface no WebKit, janela de verdade. `slate.py` é o programa visto pelos testes |
 
 ## Miolo

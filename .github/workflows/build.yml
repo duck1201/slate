@@ -105,7 +105,7 @@ jobs:
           else
             tar -czf "${{ matrix.name }}.tar.gz" "${{ matrix.name }}"
           fi
-      - name: Installer for Windows, installed and removed once
+      - name: Installer for Windows, from the first screen to the removal
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -123,24 +123,50 @@ jobs:
             $p.Save("$PWD\setup-$name.png")
           }
           function Press($keys) { [Windows.Forms.SendKeys]::SendWait($keys) }
+          $before = [Environment]::GetEnvironmentVariable('Path', 'User')
           Start-Process .\slate-windows-x86_64-experimental-setup.exe '/LANG=en'
           Start-Sleep 5; Photo 1
           Press '%a'; Press '%n'; Photo 2
           Press '%n'; Photo 3
           Press '%i'; Start-Sleep 12; Photo 4
           Press '%f'; Start-Sleep 3
-          Get-Process slate-windows* -ErrorAction SilentlyContinue | Stop-Process -Force
-          $left = "$env:LOCALAPPDATA\Programs\Slate\unins000.exe"
-          if (Test-Path $left) { Start-Process -Wait $left '/VERYSILENT /SUPPRESSMSGBOXES' }
-          $before = [Environment]::GetEnvironmentVariable('Path', 'User')
-          Start-Process -Wait .\slate-windows-x86_64-experimental-setup.exe '/VERYSILENT /SUPPRESSMSGBOXES'
           $app = "$env:LOCALAPPDATA\Programs\Slate"
-          & "$app\slate.exe" --version
+          function UserPath { "$([Environment]::GetEnvironmentVariable('Path', 'User'))" }
+          function Times { @((UserPath).Split(';') | Where-Object { $_ -eq $app }).Count }
+          if ((Times) -ne 1) { throw 'not in the PATH' }
           if (-not (Test-Path "$HOME\.claude\skills\slate\SKILL.md")) { throw 'no skill' }
-          if (-not [Environment]::GetEnvironmentVariable('Path', 'User').EndsWith($app)) { throw 'not in the PATH' }
+          # a new terminal finds the command, and the page it publishes opens
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + (UserPath)
+          $env:SLATE_DIR = "$env:RUNNER_TEMP\installed"
+          if ((slate --version) -ne "slate $version") { throw 'another version' }
+          '<!doctype html><title>Installed</title><h1>Installed</h1>' | Out-File -Encoding utf8 page.html
+          slate publish page.html
+          Start-Sleep 12; Photo 5
+          Get-Process slate | Stop-Process -Force; Start-Sleep 2
+          # the shortcut in the Start menu
+          Start-Process "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Slate.lnk"
+          Start-Sleep 12; Photo 6
+          if (-not (Get-Process slate)) { throw 'the shortcut opened nothing' }
+          # installing again with the window open and a session waiting, as an update would
+          $id = ((slate list) -split "\t")[0]
+          $wait = Start-Process -PassThru -WindowStyle Hidden "$app\slate.exe" "wait $id"
+          Start-Sleep 2; if ($wait.HasExited) { throw 'nobody waits' }
+          $again = Start-Process -Wait -PassThru .\slate-windows-x86_64-experimental-setup.exe '/VERYSILENT /SUPPRESSMSGBOXES'
+          if ($again.ExitCode) { throw "update ended with $($again.ExitCode)" }
+          if ((Times) -ne 1) { throw 'twice in the PATH' }
+          if ((slate --version) -ne "slate $version") { throw 'broken by the update' }
+          if (-not $wait.HasExited) { throw 'the old program is still running' }
+          # removing with the window open and a session waiting
+          slate open; Start-Sleep 8
+          Start-Process -WindowStyle Hidden "$app\slate.exe" "wait $id"; Start-Sleep 2
           Start-Process -Wait "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES'
+          Start-Sleep 3
           if (Test-Path "$app\slate.exe") { throw 'not removed' }
-          if ("$([Environment]::GetEnvironmentVariable('Path', 'User'))".Trim(';') -ne "$before".Trim(';')) { throw 'the PATH changed' }
+          if (Test-Path "$HOME\.claude\skills\slate") { throw 'the skill stayed' }
+          if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Slate.lnk") { throw 'the shortcut stayed' }
+          if ((UserPath).Trim(';') -ne "$before".Trim(';')) { throw 'the PATH changed' }
+          if (-not (Test-Path "$env:SLATE_DIR\.lixeira")) { throw 'the pages are gone' }
+          Get-ChildItem $app -Recurse -ErrorAction SilentlyContinue
       - name: Installer for macOS, installed once
         if: runner.os == 'macOS'
         run: |
