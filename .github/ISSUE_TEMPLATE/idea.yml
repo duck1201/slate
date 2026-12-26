@@ -1,0 +1,15 @@
+name: Idea
+description: Something Slate could do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: The situation matters more than the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How would you like it to work?

@@ -22,16 +22,22 @@ The interface and the commands come in English and Portuguese. Slate follows you
 
 ## Install
 
-Slate is made for Linux. Windows and macOS builds exist, but are **experimental**: nobody has checked them on a real machine
-yet, and photos, PDF and system notifications are missing there.
-
-On Debian and Ubuntu, install what the window needs:
+Slate is made for Linux, on x86-64: Ubuntu 22.04, Debian 12 or newer. On Debian and Ubuntu, install what the window needs:
 
     sudo apt install libwebkit2gtk-4.1-0
 
-Then get the executable from the releases page, or build it with [Rust](https://rustup.rs):
+Then download the executable from the [latest release](https://github.com/duck1201/slate/releases/latest) and check it:
 
-    sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev
+    curl -LO https://github.com/duck1201/slate/releases/latest/download/slate-linux-x86_64.tar.gz
+    curl -LO https://github.com/duck1201/slate/releases/latest/download/SHA256SUMS
+    sha256sum -c SHA256SUMS
+    tar -xzf slate-linux-x86_64.tar.gz
+    install -D slate-linux-x86_64/slate ~/.local/bin/slate
+
+Or build it with [Rust](https://rustup.rs):
+
+    sudo apt install build-essential libwebkit2gtk-4.1-dev librsvg2-dev
+    git clone https://github.com/duck1201/slate && cd slate
     cargo build --release
     install -D target/release/slate ~/.local/bin/slate
 
@@ -39,7 +45,11 @@ Finally:
 
     slate install
 
-It adds Slate to the application menu and teaches Claude Code to use it, in `~/.claude/skills/slate`.
+It adds Slate to the application menu and teaches Claude Code to use it, in `~/.claude/skills/slate`. If the command is not
+found, add `~/.local/bin` to your `PATH`.
+
+There is also code for Windows and macOS, but it is **experimental**: there is no ready-made executable, nobody has checked it
+on a real machine yet, and photos, PDF and system notifications are missing there.
 
 ## Use
 
@@ -65,7 +75,8 @@ The Python tests need `python3-gi`, `gir1.2-gtk-3.0`, `gir1.2-webkit2-4.1`, a gr
 `gnome-shell`. With `SLATE_WEB=web`, the program reads the interface from the folder instead of its own copy.
 
 Comments and [docs/ARQUITETURA.md](docs/ARQUITETURA.md), which explains how the pieces fit and why, are in Portuguese.
-To add a language, translate a copy of `textos/en.json` and list it in `src/texts.rs`.
+To add a language, translate a copy of `textos/en.json` and list it in `src/texts.rs`. See also
+[CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

@@ -22,16 +22,23 @@ A interface e os comandos existem em português e inglês. O Slate segue o idiom
 
 ## Instalar
 
-O Slate é feito para Linux. Há versões para Windows e macOS, mas são **experimentais**: ninguém conferiu numa máquina de
-verdade ainda, e nelas faltam foto, PDF e avisos do sistema.
-
-No Debian e no Ubuntu, instale o que a janela precisa:
+O Slate é feito para Linux, em x86-64: Ubuntu 22.04, Debian 12 ou mais novos. No Debian e no Ubuntu, instale o que a janela
+precisa:
 
     sudo apt install libwebkit2gtk-4.1-0
 
-Depois pegue o executável na página de releases, ou compile com o [Rust](https://rustup.rs):
+Depois baixe o executável da [última release](https://github.com/duck1201/slate/releases/latest) e confira:
 
-    sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev
+    curl -LO https://github.com/duck1201/slate/releases/latest/download/slate-linux-x86_64.tar.gz
+    curl -LO https://github.com/duck1201/slate/releases/latest/download/SHA256SUMS
+    sha256sum -c SHA256SUMS
+    tar -xzf slate-linux-x86_64.tar.gz
+    install -D slate-linux-x86_64/slate ~/.local/bin/slate
+
+Ou compile com o [Rust](https://rustup.rs):
+
+    sudo apt install build-essential libwebkit2gtk-4.1-dev librsvg2-dev
+    git clone https://github.com/duck1201/slate && cd slate
     cargo build --release
     install -D target/release/slate ~/.local/bin/slate
 
@@ -39,7 +46,11 @@ Por fim:
 
     slate instalar
 
-Isso põe o Slate no menu de aplicativos e ensina o Claude Code a usá-lo, em `~/.claude/skills/slate`.
+Isso põe o Slate no menu de aplicativos e ensina o Claude Code a usá-lo, em `~/.claude/skills/slate`. Se o comando não for
+encontrado, ponha `~/.local/bin` no seu `PATH`.
+
+Há também código para Windows e macOS, mas é **experimental**: não há executável pronto, ninguém conferiu numa máquina de verdade
+ainda, e nele faltam foto, PDF e avisos do sistema.
 
 ## Usar
 
@@ -65,7 +76,8 @@ Os testes em Python precisam de `python3-gi`, `gir1.2-gtk-3.0`, `gir1.2-webkit2-
 verdade, `gnome-shell`. Com `SLATE_WEB=web`, o programa lê a interface da pasta em vez da cópia dele.
 
 [docs/ARQUITETURA.md](docs/ARQUITETURA.md) explica como as peças se encaixam e por quê. Para um idioma novo, traduza uma cópia
-de `textos/en.json` e ponha na lista de `src/texts.rs`.
+de `textos/en.json` e ponha na lista de `src/texts.rs`. Veja também [CONTRIBUTING.md](CONTRIBUTING.md) e
+[CHANGELOG.md](CHANGELOG.md), em inglês.
 
 ## Licença
 
