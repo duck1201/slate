@@ -351,6 +351,59 @@ class ViewerTest(unittest.TestCase):
         self.click_in_page("#alvo", ctrl=True)
         self.until("window.retrato === 1")
 
+    # duas telas em que o mesmo endereço cai em desenhos diferentes, e uma pergunta: quantos contornos há na página?
+    TWINS = """<nav><button id=um aria-current=page>Rotação</button><button id=dois>Sincronia</button></nav><h2>Rotação</h2>
+      <svg width=200 height=80></svg><script>
+      dois.onclick = () => { um.ariaCurrent = 'false'; dois.ariaCurrent = 'page'; document.querySelector('h2').textContent = 'Sincronia'; };
+      addEventListener('message', ({data}) => { if (data.aperta) document.querySelector(data.aperta).click();
+        if (data.conta) parent.postMessage({retrato: 'há ' + document.documentElement.querySelectorAll(':scope > div').length}, '*'); });</script>"""
+
+    def outlines(self):
+        self.pause(80)
+        self.js("window.retrato = null; shown('slot').contentWindow.postMessage({conta: 1}, '*'); 1")
+        self.until("window.retrato !== null")
+        return int(self.js("window.retrato").removeprefix("há "))
+
+    def hover_request(self, place=1, name="pointerenter"):
+        self.js(f"document.querySelector('#menu li:nth-child({place})').dispatchEvent(new PointerEvent('{name}')); 1")
+
+    def test_request_is_outlined_only_where_it_was_made(self):
+        page = self.publish("Mouse", self.TWINS)
+        where = {"seletor": "body > svg", "html": "<svg>"}
+        here = {"pedido": "x", "contexto": "aba aberta: Rotação; abaixo do título “Rotação”; tela 9×9", **where}
+        self.store.ask(page, 1, [here, {**here, "pedido": "feito"}])
+        self.store.finish(page, [2])
+        self.open(page)
+        self.showing(page, 1)
+        self.listen()
+        self.click("#requests")
+        self.hover_request()
+        self.assertEqual(self.outlines(), 1)
+        self.hover_request(name="pointerleave")
+        self.assertEqual(self.outlines(), 0)
+        self.js("document.querySelector('#menu .done li').dispatchEvent(new PointerEvent('pointerenter')); 1")
+        self.assertEqual(self.outlines(), 0, "um pedido feito fala de uma versão que já passou")
+        self.js("shown('slot').contentWindow.postMessage({aperta: '#dois'}, '*'); 1")
+        self.hover_request()
+        self.assertEqual(self.outlines(), 0, "noutra tela, o mesmo endereço é outra coisa")
+
+    def test_outline_leaves_with_the_list_of_requests(self):
+        page = self.publish("Mouse", self.TWINS)
+        self.store.ask(page, 1, [{"pedido": "x", "seletor": "body > svg"}, {"pedido": "y"}])
+        self.open(page)
+        self.showing(page, 1)
+        self.listen()
+        self.click("#requests")
+        self.hover_request()
+        self.assertEqual(self.outlines(), 1)
+        self.js("closeMenu(); 1")
+        self.assertEqual(self.outlines(), 0)
+        self.click("#requests")
+        self.hover_request()
+        self.store.finish(page, [1])  # a lista se refaz com o mouse em cima, e a linha some sem avisar
+        self.until("document.getElementById('menu').textContent.includes('1 feito')")
+        self.assertEqual(self.outlines(), 0)
+
     def offer(self):
         page = self.publish("Capa", "<h1>Atual</h1>")
         sources = []

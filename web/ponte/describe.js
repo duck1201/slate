@@ -109,11 +109,9 @@ const seenNames = (selector, size, most) =>
     .join(', ');
 export const tabs = () => seenNames(TABS, 40, 3);
 
-/* em que pé a página estava: aba aberta, título acima do elemento, tamanho da tela e rolagem */
-export function context(item) {
-  const element = nodeOf(item),
-    open = tabs(),
-    pressed = seenNames(PRESSED, 30, 6);
+/* onde se está: a aba aberta e o título logo acima do elemento */
+function landmarks(element) {
+  const open = tabs();
   const above = [...document.querySelectorAll(HEADINGS)]
     .filter(
       title =>
@@ -125,8 +123,21 @@ export function context(item) {
     .at(-1);
   return [
     open && t('aba aberta: {open}', { open }),
-    pressed && t('ligado: {pressed}', { pressed }),
     above && t('abaixo do título “{title}”', { title: textOf(above).slice(0, 60) }),
+  ];
+}
+/* o mesmo endereço pode cair noutra coisa quando a página está em outra tela */
+export const sameScreen = (element, tela, contexto) =>
+  (!tela || tela === tabs()) && (!contexto || landmarks(element).every(mark => !mark || contexto.includes(mark)));
+
+/* em que pé a página estava: aba aberta, título acima do elemento, tamanho da tela e rolagem */
+export function context(item) {
+  const [open, above] = landmarks(nodeOf(item)),
+    pressed = seenNames(PRESSED, 30, 6);
+  return [
+    open,
+    pressed && t('ligado: {pressed}', { pressed }),
+    above,
     t('tela {width}×{height}', { width: innerWidth, height: innerHeight }),
     scrollY > 0 && t('rolada {y}px', { y: Math.round(scrollY) }),
   ]

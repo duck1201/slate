@@ -11,6 +11,7 @@ export function closeMenu(refocus) {
   const owner = menuOwner;
   menuOwner = null;
   $('menu').hidden = true;
+  $('menu').dispatchEvent(new Event('close'));
   owner.setAttribute('aria-expanded', 'false');
   owner.closest('li')?.classList.remove('open');
   if (refocus) owner.focus();

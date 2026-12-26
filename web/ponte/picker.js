@@ -3,7 +3,7 @@
    dá para trocar de tela, marcar mais e mandar tudo num pedido só. */
 import { find, textOf } from './dom.js';
 import { say, on } from './talk.js';
-import { context, editable } from './describe.js';
+import { context, editable, sameScreen } from './describe.js';
 import { note, infoOf, sceneNow, forget, onScreen } from './scenes.js';
 import { isPlace, findGap, findRegion, switchedOff } from './places.js';
 import { outline } from './outline.js';
@@ -226,8 +226,10 @@ on('ajustar', ({ maior }) => {
   chosen = [next];
   finish();
 });
-on('destacar', ({ seletores = [], rolar, caixa }) => {
-  const elements = seletores.map(find).filter(Boolean);
+on('destacar', ({ seletores = [], telas = [], contexto, rolar, caixa }) => {
+  const elements = seletores
+    .map(find)
+    .filter((element, place) => element && sameScreen(element, telas[place], contexto));
   if (rolar) elements[0]?.scrollIntoView({ block: 'center', behavior: 'instant' });
   setAsking(Boolean(caixa)); // só com a caixa aberta o Ctrl+clique é nosso
   choose(elements);

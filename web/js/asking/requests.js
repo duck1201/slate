@@ -94,6 +94,25 @@ function rewrite(line, item, save) {
   field.focus();
   field.select();
 }
+/* contorna na página o que o pedido aponta, se ela ainda estiver na mesma tela */
+let marked = false;
+function mark(elements, contexto) {
+  marked = true;
+  tellPage({
+    tipo: 'destacar',
+    rolar: true,
+    seletores: elements.map(element => element.seletor),
+    telas: elements.map(element => element.tela),
+    contexto: elements.length > 1 ? '' : contexto, // com vários, o título é o do último
+  });
+}
+/* a linha pode sumir com o mouse em cima, e aí ninguém avisa que ele saiu */
+function unmark() {
+  if (marked) tellPage({ tipo: 'destacar' });
+  marked = false;
+}
+$('menu').addEventListener('close', unmark);
+
 function row(item, status, { save, label, drop } = {}) {
   const line = make(
     'li',
@@ -105,15 +124,13 @@ function row(item, status, { save, label, drop } = {}) {
     line.append(
       make('button', { onclick: () => rewrite(line, item, save), title: t('Mudar o texto do pedido') }, t('Editar')),
     );
+  if (item.estado === 'feito') return line; // fala de uma versão que já passou: o lugar pode ser outro
   line.onpointerenter = () =>
-    tellPage({
-      tipo: 'destacar',
-      rolar: true,
-      seletores: elementsOf(item)
-        .map(element => element.seletor)
-        .filter(Boolean),
-    });
-  line.onpointerleave = () => tellPage({ tipo: 'destacar' });
+    mark(
+      elementsOf(item).filter(element => element.seletor),
+      item.contexto,
+    );
+  line.onpointerleave = unmark;
   return line;
 }
 
@@ -239,6 +256,7 @@ onRender(page => {
   $('send').hidden = !waiting;
   if (!menuOf(chip)) return;
   if ($('menu').querySelector('textarea')) return; // no meio de uma edição
+  unmark();
   if (any) $('menu').replaceChildren(...panel(page));
   else closeMenu();
 });
