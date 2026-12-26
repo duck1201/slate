@@ -494,7 +494,7 @@ pub fn draw(
     }
     let window = gtk::OffscreenWindow::new();
     let (wide, tall) = scene.size.unwrap_or(SIZE);
-    let sharp = matches!(look, Look::Screen | Look::Screens);
+    let sharp = matches!(look, Look::Screen | Look::Screens) && !scene.plain;
     let zoom = if sharp {
         (WIDEST / f64::from(wide)).clamp(1.0, SHARP)
     } else {

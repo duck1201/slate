@@ -151,7 +151,8 @@
     "help_covers": "also draws the small pictures of the list",
     "unknown_language": "unknown language",
     "help_screens": "every screen in the menu of the page: one sheet each in the .pdf, or a folder of images",
-    "no_screens": "no screen chosen"
+    "no_screens": "no screen chosen",
+    "large": "  it has {size} KB: do not read it whole. To see it, slate save {id} FOLDER --screens, and open only the image that matters; for details, search the files and read only around the hit"
   },
   "interface": {
     "Minimizar": "Minimize",

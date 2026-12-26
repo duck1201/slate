@@ -150,6 +150,9 @@ fn parser() -> Command {
             Arg::new("what").required(true),
             file("target"),
             looks,
+            Arg::new("simples")
+                .long("simples")
+                .action(ArgAction::SetTrue),
             Arg::new("retrato")
                 .long("retrato")
                 .value_parser(value_parser!(PathBuf)),
@@ -460,6 +463,7 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<()> {
             let scene = Scene {
                 size: side("largura").zip(side("altura")),
                 portrait: given.get_one::<PathBuf>("retrato").map(PathBuf::as_path),
+                plain: given.get_flag("simples"),
             };
             draw(
                 &store,

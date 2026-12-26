@@ -70,6 +70,8 @@ pub struct Scene<'a> {
     pub size: Option<(u32, u32)>,
     /// O HTML de um instante, no lugar do publicado.
     pub portrait: Option<&'a Path>,
+    /// Sem dobrar o tamanho: para uma sessão ler, nitidez a mais só custa tokens.
+    pub plain: bool,
 }
 
 /// Desenha em outro processo e devolve o caminho do arquivo pronto.
@@ -138,6 +140,7 @@ pub fn draw_scene(
                 tall.to_string(),
             ]
         }))
+        .args(scene.plain.then_some("--simples"))
         .env("SLATE_DIR", &store.root)
         .env("SLATE_LANG", texts::language())
         .env("LC_ALL", "C.UTF-8") // a impressora "arquivo" do GTK só atende pelo nome em inglês

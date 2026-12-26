@@ -17,6 +17,7 @@ const CODE_SUFFIXES: [&str; 5] = ["html", "htm", "js", "css", "svg"];
 const MAX_SOURCE: u64 = 3_000_000;
 const RECENT_MINUTES: f64 = 60.0;
 const MAX_HITS: usize = 3;
+const LARGE: u64 = 20_000; // bytes: uns 6 mil tokens. Daí em diante a sessão é avisada antes de abrir
 
 static OPENING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^<[^>]*>").expect("expressão"));
 static ATTRIBUTE: LazyLock<Regex> =
@@ -277,6 +278,25 @@ fn last_change(page: &Page, item: &Request) -> Option<String> {
     })
 }
 
+/// Quanto há de código para ler. Imagem não conta: ninguém a lê como texto.
+fn source_size(folder: &Path) -> u64 {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .map(|entry| entry.path())
+        .map(|path| match path.extension() {
+            _ if path.is_dir() => source_size(&path),
+            Some(kind)
+                if CODE_SUFFIXES
+                    .iter()
+                    .any(|known| kind.eq_ignore_ascii_case(known)) =>
+            {
+                path.metadata().map_or(0, |about| about.len())
+            }
+            _ => 0,
+        })
+        .sum()
+}
+
 /// Quem manda uma página que está mostrando opções está falando delas.
 fn offered_options(store: &Store, id: &str) -> Vec<String> {
     let Some(offer) = store.get(id).ok().and_then(|page| page.options) else {
@@ -349,6 +369,10 @@ fn describe_request(
             lines.push(tr!("their_files", path = theirs.display()));
             folder = theirs;
             if wish.opcao.is_empty() && wish.element.seletor.is_empty() {
+                let size = source_size(&folder);
+                if size > LARGE {
+                    lines.push(tr!("large", size = size / 1000, id = owner));
+                }
                 lines.extend(offered_options(store, owner));
             }
         }

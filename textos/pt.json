@@ -151,6 +151,7 @@
     "help_covers": "desenha também as imagens pequenas da lista",
     "unknown_language": "idioma desconhecido",
     "help_screens": "todas as telas do menu da página: uma folha por tela no .pdf, ou uma pasta de imagens",
-    "no_screens": "nenhuma tela escolhida"
+    "no_screens": "nenhuma tela escolhida",
+    "large": "  ela tem {size} KB: não leia inteira. Para ver, slate salvar {id} PASTA --telas, e abra só a imagem que interessa; para o detalhe, procure nos arquivos e leia só em volta"
   }
 }

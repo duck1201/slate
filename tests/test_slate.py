@@ -377,6 +377,18 @@ class RequestTest(Base):
         self.assertIn(f"A (Coruja): {self.store.option_dir(other, 'a')}", text)
         self.assertIn(f"B (Lua): {self.store.option_dir(other, 'b')}", text)
 
+    def test_large_page_is_handed_over_as_a_path_and_a_warning(self):
+        """A outra sessão recebe onde está e como olhar barato, nunca o conteúdo, e sabe que não deve abrir tudo."""
+        large = self.store.publish(self.page("<p>recheio</p>" * 10_000, title="Grande"))[0]["id"]
+        small = self.store.publish(self.page(title="Pequena"))[0]["id"]
+        for page_id in (large, small):
+            self.store.hand(page_id, 1, [{"pedido": "usa esse layout"}], self.page_id)
+        text = self.cli("pedidos", self.page_id)[1]
+        self.assertNotIn("recheio", text)
+        self.assertLess(len(text), 1800)
+        self.assertEqual(text.count("não leia inteira"), 1)
+        self.assertIn(f"ela tem 140 KB: não leia inteira. Para ver, slate salvar {large} PASTA --telas", text)
+
     def test_something_from_one_page_can_be_handed_to_the_session_of_another(self):
         other = self.store.publish(self.page("<img id=foto src=a.png>", title="Mouse"))[0]["id"]
         (self.store.root / ".fotos").mkdir()
@@ -731,7 +743,10 @@ class SaveTest(Base):
         self.assertEqual(self.cli("salvar", page["id"], self.tmp / "imagens", "--telas")[0], 0)
         names = sorted(path.name for path in (self.tmp / "imagens").iterdir())
         self.assertEqual(names, ["01 botoes.png", "02 dpi.png", "03 macros.png", "04 ajuda.png"])
-        self.assertEqual(len({path.read_bytes() for path in (self.tmp / "imagens").iterdir()}), 4)
+        images = [path.read_bytes() for path in (self.tmp / "imagens").iterdir()]
+        self.assertEqual(len(set(images)), 4)
+        # quem abre estas é uma sessão, e o dobro do tamanho custaria o triplo de tokens sem mostrar mais
+        self.assertEqual({int.from_bytes(image[16:20]) for image in images}, {1280})
 
     def test_file_is_light_to_open(self):
         """Sombra borrada vira uma imagem transparente do tamanho da folha, e o leitor de PDF engasga a cada zoom."""

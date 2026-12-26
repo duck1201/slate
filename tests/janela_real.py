@@ -363,6 +363,22 @@ def drive(folder):
         sent = store.requests(screens)
         photos = {path.read_bytes() for path in store.photos(screens, sent[0])} if sent else set()
         results["uma foto por tela"] = [0, 100 if len(photos) == 2 and len(sent[0]["mais"]) == 1 else len(photos)]
+        # mandar a página inteira para outra sessão leva a foto da tela que a pessoa estava vendo
+        seen, target = (
+            desk.js("return currentId()"),
+            next(p["id"] for p in store.list() if p["id"] != desk.js("return currentId()")),
+        )
+        desk.js("document.getElementById('more').click()")
+        press_item = "[...document.querySelectorAll('#menu button')].find(b => b.textContent.startsWith('%s')).click()"
+        desk.js(press_item % "Mandar para outra")
+        title = next(p["title"] for p in store.list() if p["id"] == target)
+        desk.js(press_item % title[:30])
+        desk.js(
+            "document.querySelector('#menu textarea').value = 'usa essa tela'; document.querySelector('#menu > button').click()"
+        )
+        time.sleep(1.5)
+        handed = [item for item in store.requests(target) if item.get("origem", {}).get("id") == seen]
+        results["mandar a página leva a foto da tela"] = [0, 100 if [item["fotos"] for item in handed] == [1] else 0]
         window = "global.get_window_actors()[0].meta_window"
         frame_now = f"(()=>{{const r={window}.get_frame_rect();return [r.x,r.y,r.width,r.height]}})()"
         big = f"{window}.is_maximized ? {window}.is_maximized() : {window}.get_maximized() === 3"

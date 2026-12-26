@@ -68,9 +68,10 @@ impl Session {
     }
 
     /// Passa pelos menus da página e desenha cada tela. Demora: uns 700 ms por tela.
-    pub fn tour(&self, size: (u32, u32)) -> Result<Vec<Screen>> {
+    pub fn tour(&self, size: (u32, u32), plain: bool) -> Result<Vec<Screen>> {
         let scene = Scene {
             size: Some(size),
+            plain,
             portrait: None,
         };
         let done = self.draw(&self.folder, Look::Screens, &scene);
@@ -135,6 +136,7 @@ impl Session {
         let scene = Scene {
             size: Some(size),
             portrait: Some(&source),
+            ..Scene::default()
         };
         self.draw(&self.path(&name), Look::Screen, &scene)?;
         Ok(name)
@@ -165,6 +167,7 @@ impl Session {
                 let scene = Scene {
                     size: None,
                     portrait: Some(&source),
+                    ..Scene::default()
                 };
                 self.draw(&target, Look::Pdf, &scene)?;
                 Ok(target)
@@ -193,16 +196,16 @@ impl Session {
         if target.exists() {
             return Err(Error::new(tr!("target_exists", path = target.display())));
         }
-        let mut screens = self.tour(SIZE)?;
+        let book = target
+            .extension()
+            .is_some_and(|kind| kind.eq_ignore_ascii_case("pdf"));
+        let mut screens = self.tour(SIZE, !book)?;
         screens.retain(|screen| screen.grupo == 0 && self.picture(&screen.arquivo).is_ok());
         let paths: Vec<PathBuf> = screens
             .iter()
             .map(|screen| self.path(&screen.arquivo))
             .collect();
-        if target
-            .extension()
-            .is_some_and(|kind| kind.eq_ignore_ascii_case("pdf"))
-        {
+        if book {
             write_book(&paths, target)?;
         } else {
             write_album(

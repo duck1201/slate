@@ -64,8 +64,9 @@ What comes with each request (English / Portuguese):
 - **`code` / `código`** likely lines in the current version. **`current style` / `estilo atual`** the value you are leaving.
 - **`earlier requests in this area` / `pedidos anteriores nesta região`** if it is the same matter, that was not enough.
   Change the approach instead of repeating the tweak harder; the third time, offer options.
-- **`came from another page` / `veio de outra página`** they sent you something from another session as material: read
-  `its files`, do not change it. If it was showing options, they are listed: "these models" means them.
+- **`came from another page` / `veio de outra página`** they sent you something from another session as material: do
+  not change it. Start from the photo, the screen they were seeing; then search `its files` for what the request needs.
+  Reading a whole page can cost 45 thousand tokens. If it was showing options, they are listed: "these models" means them.
 - **`ANSWER` / `RESPOSTA`** is from the user, to the question you asked on the page. Apply it and publish.
 - **`CHOICE` / `ESCOLHA`** they picked an option, which is already the current version. Go on from it.
 

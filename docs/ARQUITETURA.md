@@ -64,6 +64,10 @@ O executável leva dentro a interface, a fonte, os textos e a skill.
 - **Acento enquanto se digita:** o wry desliga a prévia; `linux::attach` liga de novo.
 - **tao e wry, sem Tauri:** o Slate já tem servidor próprio. O resto do Tauri seria peso e mais uma porta para as páginas.
 - **`fsync` antes de trocar arquivo:** queda de energia deixava página vazia.
+- **Mandar para outra sessão:** vai o caminho da página, a foto da tela que a pessoa via e o aviso de não ler tudo; nunca
+  o conteúdo. Medido em 26/12/2026 com uma página de 147 KB, 3 rodadas de cada lado, no Sonnet 5.6: o material lido caiu
+  de 39 para 25 mil tokens, com os mesmos 10 acertos em 10. Ao mexer em `report.rs` ou na skill para gastar menos, repita
+  a comparação.
 - **PDF leve:** sombra borrada vira uma imagem transparente do tamanho da folha, e o navegador trava a cada zoom. Com
   várias telas, cada folha é uma imagem no dobro do tamanho; com uma só, é o PDF do WebKit sem as sombras, e o texto
   continua sendo texto.

@@ -722,7 +722,7 @@ impl Inside {
                     .lock()
                     .expect("telas")
                     .insert(place.clone(), session.clone());
-                spawn(move || session.tour(size));
+                spawn(move || session.tour(size, false));
                 Ok(json!({ "lugar": place }))
             }
             "retrato" => {
