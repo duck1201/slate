@@ -18,6 +18,11 @@ body.closed #stage {
 .slot {
   position: absolute;
   inset: 0;
+  isolation: isolate;
+}
+/* a que volta já estava no documento, antes da que sai: a ordem não basta para ela ficar por cima */
+.slot iframe:not(.leaving, .kept) {
+  z-index: 1;
 }
 #stage.duo {
   background: var(--line);
@@ -30,7 +35,7 @@ body.closed #stage {
 }
 .slot > b {
   position: absolute;
-  z-index: 1;
+  z-index: 2;
   left: 50%;
   bottom: 14px;
   transform: translateX(-50%);
@@ -55,6 +60,12 @@ body.closed #stage {
 /* sem pointer-events: none aqui: o WebKit decide onde a roda do mouse vale quando o quadro nasce e não
    refaz a conta depois, e a página ficava sem rolar para sempre */
 #stage iframe.loading {
+  opacity: 0;
+}
+/* pronta para a volta (frames.js), por baixo da que está à vista. Com visibility: hidden ela voltaria sem rolar com a
+   roda do mouse */
+#stage .kept {
+  z-index: 0;
   opacity: 0;
 }
 /* só espera terminar de carregar para sair do documento */

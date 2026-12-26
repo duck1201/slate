@@ -94,9 +94,9 @@ class ViewerTest(unittest.TestCase):
     def showing(self, page_id, number):
         path = json.dumps(f"/a/{page_id}/{number}/")
         self.until(
-            "document.querySelectorAll('#stage iframe').length === 1 && "
+            "document.querySelectorAll('#stage iframe:not(.kept)').length === 1 && "
             "!document.querySelector('#stage .loading') && "
-            f"document.querySelector('#stage iframe').src.endsWith({path})"
+            f"document.querySelector('#stage iframe:not(.kept)').src.endsWith({path})"
         )
 
     def test_empty_then_first_page_appears_alone(self):
@@ -326,7 +326,7 @@ class ViewerTest(unittest.TestCase):
         self.open(first)
         self.showing(first, 1)
         self.js(
-            "window.vazio = 0; window.juntas = 0; (function olha() { const n = document.querySelectorAll('#slot iframe:not(.loading)').length;"
+            "window.vazio = 0; window.juntas = 0; (function olha() { const n = document.querySelectorAll('#slot iframe:not(.loading, .kept)').length;"
             "if (!n) vazio++; if (n > 1) juntas++; requestAnimationFrame(olha); })(); 1"
         )
         self.js(f"location.hash = '{second}'; 1")
@@ -518,8 +518,140 @@ class ViewerTest(unittest.TestCase):
         self.until("document.querySelector('.option.loaded.near')?.dataset.key === 'c'")
         self.assertEqual(self.js(loaded), "ac")
 
+    # conta os quadros que recebe e as voltas de uma animação sem fim, e diz quando perguntam
+    PACE = """<style>@keyframes gira{to{transform:rotate(1turn)}} i{display:block;width:9px;height:9px;animation:gira 1s infinite}</style><i></i>
+      <script>let n = 0; (function conta() { n++; requestAnimationFrame(conta); })();
+      addEventListener('message', ({data}) => { if (data.conta)
+        parent.postMessage({retrato: [n, document.getAnimations()[0].currentTime]}, '*'); });</script>"""
+
+    def paces(self, frame="shown('slot')", ms=1000):
+        """Quantos quadros a página e a janela tiveram no mesmo tempo, e quanto a animação dela andou."""
+        self.listen()
+        self.js("if (!window.meus) { meus = 0; (function conta() { meus++; requestAnimationFrame(conta); })(); } 1")
+
+        def now():
+            self.js(f"window.retrato = null; {frame}.contentWindow.postMessage({{conta: 1}}, '*'); 1")
+            self.until("window.retrato !== null")
+            return self.js("[...window.retrato, window.meus]")
+
+        before = now()
+        self.pause(ms)
+        return [round(after - was) for was, after in zip(before, now(), strict=True)]
+
+    def test_page_moves_as_smoothly_as_the_window_before_any_click(self):
+        """O WebKit segura uma página isolada em 30 quadros por segundo até a pessoa clicar nela."""
+        page = self.publish("Animada", self.PACE)
+        self.open(page)
+        self.showing(page, 1)
+        theirs, _, ours = self.paces()
+        self.assertGreater(ours, 40, "a própria janela precisa passar de 30 para a comparação valer")
+        self.assertGreater(theirs, ours * 0.8)
+
+    def test_cancelled_frame_never_comes(self):
+        page = self.publish(
+            "Cancela",
+            """<script>addEventListener('message', ({data}) => { if (!data.conta) return;
+              const veio = [], dois = () => veio.push('dois');
+              requestAnimationFrame(() => { veio.push('um'); cancelAnimationFrame(segundo); });
+              const segundo = requestAnimationFrame(dois);
+              cancelAnimationFrame(requestAnimationFrame(() => veio.push('nunca')));
+              setTimeout(() => parent.postMessage({retrato: veio.join()}, '*'), 300); });</script>""",
+        )
+        self.open(page)
+        self.showing(page, 1)
+        self.listen()
+        self.js("window.retrato = null; shown('slot').contentWindow.postMessage({conta: 1}, '*'); 1")
+        self.until("window.retrato !== null")
+        self.assertEqual(self.js("window.retrato"), "um")
+
+    # nasce com um número sorteado: se ele voltar igual, a página é a mesma e não foi carregada de novo
+    BORN = """<div style="height:4000px"></div><script>const numero = Math.random(); let voltas = 0;
+      (function conta() { voltas++; requestAnimationFrame(conta); })();
+      addEventListener('message', ({data}) => { if (data.desce) scrollTo(0, data.desce);
+        if (data.conta) parent.postMessage({retrato: [numero, scrollY, voltas]}, '*'); });</script>"""
+
+    def born(self, frame="shown('slot')"):
+        self.js(f"window.retrato = null; {frame}.contentWindow.postMessage({{conta: 1}}, '*'); 1")
+        self.until("window.retrato !== null")
+        return self.js("window.retrato")
+
+    def go(self, page_id, number=1):
+        self.js(f"location.hash = '{page_id}'; 1")
+        self.showing(page_id, number)
+
+    def test_page_seen_a_moment_ago_comes_back_as_it_was_left(self):
+        page, other = self.publish("Primeira", self.BORN), self.publish("Segunda", self.BORN)
+        self.open(page)
+        self.showing(page, 1)
+        self.listen()
+        self.js("shown('slot').contentWindow.postMessage({desce: 700}, '*'); 1")
+        self.pause(100)
+        number, top, _ = self.born()
+        self.assertEqual(top, 700)
+        self.go(other)
+        self.assertNotEqual(self.born()[0], number)
+        away = "document.querySelector('#slot iframe.kept')"
+        before = self.born(away)[2]
+        self.pause(400)
+        self.assertEqual(self.born(away)[2], before, "guardada, ela não se mexe")
+        self.go(page)
+        self.assertEqual(self.born()[:2], [number, 700])
+        before = self.born()[2]
+        self.pause(400)
+        self.assertGreater(self.born()[2], before + 5)
+
+    def test_reload_really_reloads_a_page_that_had_been_kept(self):
+        page, other = self.publish("Primeira", self.BORN), self.publish("Segunda")
+        self.open(page)
+        self.showing(page, 1)
+        self.listen()
+        self.go(other)
+        self.go(page)
+        number = self.born()[0]
+        self.js("shortcut('recarregar'); 1")
+        self.pause(100)
+        self.showing(page, 1)
+        self.assertNotEqual(self.born()[0], number)
+
+    def test_kept_page_leaves_when_it_changes_or_is_deleted(self):
+        page, gone, other = (self.publish(name, self.BORN) for name in ("Primeira", "Apagada", "Segunda"))
+        self.open(page)
+        self.showing(page, 1)
+        self.go(gone)
+        self.go(other)
+        kept = "[...document.querySelectorAll('#slot iframe.kept')].map(f => f.dataset.page).join()"
+        self.assertEqual(self.js(kept), f"{page},{gone}")
+        self.store.delete(gone)
+        self.until("pages.length === 2")
+        self.assertEqual(self.js(kept), page)
+        self.publish("Primeira", self.BORN, page_id=page, base=1)
+        self.until("pages.some(p => p.live === 2)")
+        self.assertEqual(self.js(kept), "")
+        self.go(page, 2)
+
+    def test_only_the_last_three_pages_are_kept(self):
+        pages = [self.publish(f"Página {number}") for number in range(6)]
+        self.open(pages[0])
+        self.showing(pages[0], 1)
+        for page in pages[1:]:
+            self.go(page)
+        kept = "[...document.querySelectorAll('#stage iframe.kept')].map(f => f.dataset.page)"
+        self.assertEqual(self.js(kept), pages[2:5])
+        self.go(pages[2])  # a que volta deixa o lugar para a que sai
+        self.assertEqual(self.js(kept + ".sort()"), sorted(pages[3:6]))
+
+    def test_kept_page_stops_moving_and_moves_again_when_seen(self):
+        page, other = self.publish("Animada", self.PACE), self.publish("Outra")
+        self.open(page)
+        self.showing(page, 1)
+        self.go(other)
+        self.assertEqual(self.paces("document.querySelector('#slot iframe.kept')")[:2], [0, 0])
+        self.go(page)
+        frames, moved, _ = self.paces()
+        self.assertGreater(min(frames, moved), 20)
+
     WATCH = """window.furos = 0; window.quadros = 0; (function olha() { quadros++;
-      const cheio = [...document.querySelectorAll('#slot iframe:not(.loading), #stage .offer:not([hidden])')]
+      const cheio = [...document.querySelectorAll('#slot iframe:not(.loading, .kept), #stage .offer:not([hidden])')]
         .some(n => getComputedStyle(n).opacity === '1');
       if (!cheio) furos++; requestAnimationFrame(olha); })(); 1"""
 
@@ -1632,6 +1764,27 @@ class ViewerTest(unittest.TestCase):
             self.until(f"document.querySelector({json.dumps(row + ' .live')})")
         self.store.question(page, "Qual?", ["Um", "Dois"])
         self.until(f"document.querySelector({json.dumps(row + ' small b')}).textContent === 'Pergunta'")
+
+    def test_choosing_a_page_does_not_rebuild_the_list(self):
+        """Refazer a lista prendia a janela bem no começo da animação, e mais a cada página nova."""
+        pages = [self.publish(f"Página {number}") for number in range(5)]
+        self.open(pages[0])
+        self.showing(pages[0], 1)
+        self.publish("Página 3", page_id=pages[3], base=1)
+        self.until("document.querySelectorAll('#list .new').length === 1")
+        self.js("window.linhas = [...document.querySelectorAll('#list li')]; 1")
+        self.go(pages[3], 2)
+        self.assertTrue(self.js("linhas.every((line, place) => line === document.querySelectorAll('#list li')[place])"))
+        lit = "[...document.querySelectorAll('#list [aria-current]')].map(a => a.hash.slice(1)).join()"
+        self.assertEqual(self.js(lit), pages[3])
+        self.assertEqual(self.js("document.querySelectorAll('#list .new, #list a[aria-label]').length"), 0)
+        self.assertEqual(
+            self.js("document.getElementById('here').offsetTop"),
+            self.js("document.querySelector('#list [aria-current]').parentElement.offsetTop"),
+        )
+        self.store.ask(pages[1], 1, [{"pedido": "x"}])
+        self.until("document.querySelector('#list small b')")  # o que muda na linha continua aparecendo
+        self.assertEqual(self.js(lit), pages[3])
 
     def test_highlight_slides_to_the_chosen_page(self):
         first, second = self.publish("Primeira"), self.publish("Segunda")

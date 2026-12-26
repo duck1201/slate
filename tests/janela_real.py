@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import slate
 
-TALL = "<!doctype html><title>{}</title><style>body{{margin:0;height:4000px;background:#0d0d0d;color:#eee}}</style><p id=p>Texto</p>"
+TALL = "<!doctype html><title>{}</title><style>body{{margin:0;height:9000px;background:#0d0d0d;color:#eee}}</style><p id=p>Texto</p>"
 INNER = (
     "<!doctype html><title>Interna</title><style>body{margin:0;overflow:hidden}#c{height:100vh;overflow:auto}"
     "</style><div id=c>" + "<p>linha</p>" * 300 + "</div>"
@@ -100,7 +100,7 @@ class Inspector:
 class Desk:
     """GNOME sem tela, com um mouse e um teclado virtuais."""
 
-    def __init__(self, folder, x11=False):
+    def __init__(self, folder, x11=False, monitor="1600x1000"):
         from gi.repository import Gio, GLib
 
         self.GLib, self.folder = GLib, folder
@@ -121,7 +121,7 @@ class Desk:
                 *([] if x11 else ["--no-x11"]),
                 "--unsafe-mode",
                 "--virtual-monitor",
-                "1600x1000",
+                monitor,
                 "--wayland-display",
                 "slate-teste",
             ],
@@ -273,8 +273,19 @@ def drive(folder):
             time.sleep(0.9)
 
         rolls("página")
+        # um passo da roda anda o mesmo que nos navegadores, com a janela baixa ou alta
+        steps, resize = [], "global.get_window_actors()[0].meta_window.%smaximize(3)"
+        for kind in ("", "un"):
+            before = desk.js(main)
+            desk.wheel(1)
+            steps.append(desk.js(main) - before)
+            desk.eval(resize % kind)
+            time.sleep(1)
+        results["um passo da roda anda 120 px"] = [0, 100 if all(115 <= step <= 125 for step in steps) else steps[0] - 100]
         update(page_id)
         rolls("depois de atualizar ao vivo")
+        reset()
+        rolls("de volta a uma página guardada")
         reset()
         desk.js("shortcut('recarregar')")
         time.sleep(1)
@@ -644,6 +655,9 @@ def live(folder):
         # clicar na lista não autoriza a página a salvar nada; a pessoa decide
         desk.js(f"location.hash = '{first}'; shortcut('lista')")
         time.sleep(1.2)
+        desk.js("location.reload()")  # a página guardada voltaria como estava, sem tentar salvar de novo
+        time.sleep(0.8)
+        ready()
         spot = f"const r = document.querySelector('#list a[href=\"#{alone}\"]').getBoundingClientRect(); return [r.x + 90, r.y + 20]"
         desk.point(*desk.js(spot))
         desk.click()

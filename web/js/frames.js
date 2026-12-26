@@ -2,7 +2,7 @@
    este módulo é o único que sabe disso. Quem precisa ouvir registra com onMessage(tipo, função). */
 import { t } from './textos.js';
 import { $, make, move } from './dom.js';
-import { state, offering, onRender } from './state.js';
+import { state, offering, find, onRender } from './state.js';
 
 const FIELDS_AND_SCROLL = 'tudo';
 const wanted = { slot: '', 'old-slot': '' },
@@ -12,7 +12,7 @@ const reveals = new WeakMap(),
   handlers = new Map(),
   arrivals = [];
 
-export const shown = slot => $(slot).querySelector('iframe:not(.loading, .leaving, .gone)');
+export const shown = slot => $(slot).querySelector('iframe:not(.loading, .leaving, .gone, .kept)');
 export const tellFrame = (frame, data) => frame?.contentWindow?.postMessage({ slate: data }, '*');
 /* o quadro com que a pessoa está lidando: a página, ou a opção vista de perto no lugar dela */
 let front = null;
@@ -54,6 +54,18 @@ addEventListener('message', event => {
   const waiting = answers.get(frame);
   if (waiting?.reply === data.tipo) return waiting.done(data);
   handlers.get(data.tipo)?.(data, frame, frame === mainFrame());
+});
+
+/* a página isolada pede, e a janela marca o passo: um quadro dela para cada pedido (web/ponte/pace.js) */
+const paced = new Set();
+onMessage('quadro?', (_, frame) => {
+  if (!paced.size)
+    requestAnimationFrame(() => {
+      const now = [...paced];
+      paced.clear();
+      for (const one of now) tellFrame(one, { tipo: 'quadro' });
+    });
+  paced.add(frame);
 });
 
 /* algo por cima do quadro recebeu a roda do mouse: quem rola é o que está embaixo */
@@ -144,8 +156,49 @@ export const arrive = () => arrivals.forEach(handler => handler());
 export function appear(node, done) {
   const motion = move(node, { opacity: 0 }, FADE, 'ease');
   if (!motion) return done();
-  motion.onfinish = done;
-  setTimeout(done, FADE * 2);
+  const spare = setTimeout(done, FADE * 2);
+  motion.onfinish = () => {
+    clearTimeout(spare);
+    done();
+  };
+}
+
+/* as últimas páginas vistas ficam prontas, paradas e escondidas: voltar a uma delas não carrega nada, e ela está como foi
+   deixada. Só a versão atual fica */
+const MOST_KEPT = 3;
+const kept = [];
+const addressOf = page => '/a/' + page.id + '/' + page.live + '/';
+const isCurrent = frame => {
+  const page = find(frame.dataset.page);
+  return Boolean(page) && frame.getAttribute('src') === addressOf(page);
+};
+function putAway(frame) {
+  if (frame.getAttribute('src') === wanted.slot || !isCurrent(frame) || stillLoads(frame)) return retire(frame);
+  if (document.activeElement === frame) frame.blur(); // o teclado não pode ir para quem ninguém vê
+  /* parada no tamanho em que estava: refazer o desenho dela a cada mudança da janela seria gasto à toa */
+  Object.assign(frame.style, { width: frame.offsetWidth + 'px', height: frame.offsetHeight + 'px' });
+  frame.className = 'kept';
+  frame.tabIndex = -1;
+  frame.ariaHidden = 'true';
+  tellFrame(frame, { tipo: 'dormir' });
+  kept.push(frame);
+  if (kept.length > MOST_KEPT) retire(kept.shift());
+}
+function takeBack(url) {
+  const place = kept.findIndex(frame => frame.getAttribute('src') === url);
+  if (place < 0) return null;
+  const [frame] = kept.splice(place, 1);
+  Object.assign(frame.style, { width: '', height: '' });
+  frame.removeAttribute('tabindex');
+  frame.ariaHidden = null;
+  tellFrame(frame, { tipo: 'acordar' });
+  return frame;
+}
+function dropOutdated() {
+  for (const frame of kept.filter(one => !isCurrent(one))) {
+    kept.splice(kept.indexOf(frame), 1);
+    retire(frame);
+  }
 }
 
 /* cumprida quando a página pedida por último já está na tela */
@@ -169,20 +222,22 @@ async function show(slot, url, { force, keep, still } = {}) {
   wanted[slot] = url;
   if (slot === 'slot') takeOff();
   const turn = ++turns[slot],
-    kept = keep && (await askFrame(shown(slot), { tipo: 'estado?' }, 'estado'));
+    left = keep && (await askFrame(shown(slot), { tipo: 'estado?' }, 'estado'));
   if (turn !== turns[slot]) return;
   $(slot).querySelectorAll('.loading').forEach(retire);
-  const frame = make('iframe', { className: 'loading', title: t('Conteúdo da página') });
+  const back = slot === 'slot' && !force ? takeBack(url) : null,
+    frame = back ?? make('iframe', { className: 'loading', title: t('Conteúdo da página') });
   const ready = async () => {
-    if (kept)
+    if (left)
       await askFrame(
         frame,
-        { ...kept, tipo: 'restaurar', campos: keep === FIELDS_AND_SCROLL ? kept.campos : [] },
+        { ...left, tipo: 'restaurar', campos: keep === FIELDS_AND_SCROLL ? left.campos : [] },
         'restaurado',
       );
     if (!frame.isConnected || gone.has(frame)) return;
-    const others = [...$(slot).querySelectorAll('iframe:not(.gone)')].filter(other => other !== frame),
-      drop = () => others.forEach(retire);
+    const others = [...$(slot).querySelectorAll('iframe:not(.gone, .kept)')].filter(other => other !== frame),
+      away = slot === 'slot' ? putAway : retire,
+      drop = () => others.filter(other => other.className === 'leaving').forEach(away); // uma delas pode já ter voltado
     for (const other of others) other.className = 'leaving';
     frame.className = '';
     if (still) drop();
@@ -193,6 +248,7 @@ async function show(slot, url, { force, keep, still } = {}) {
       arrive();
     }
   };
+  if (back) return ready();
   frame.allow = 'fullscreen';
   frame.dataset.page = pageOf(url);
   load(frame, url, ready);
@@ -203,11 +259,17 @@ function clear(slot) {
   wanted[slot] = '';
   turns[slot]++;
   $(slot).querySelectorAll('iframe').forEach(retire);
-  if (slot === 'slot') land();
+  if (slot !== 'slot') return;
+  kept.length = 0;
+  land();
 }
 /* com as opções já por cima, uma página que não é a delas não tem por que continuar viva embaixo */
 export function clearOther(id) {
-  if (wanted.slot && pageOf(wanted.slot) !== id) clear('slot');
+  if (!wanted.slot || pageOf(wanted.slot) === id) return;
+  wanted.slot = '';
+  turns.slot++;
+  $('slot').querySelectorAll('iframe:not(.gone, .kept)').forEach(putAway);
+  land();
 }
 export function reload(keep = 'rolagem') {
   for (const slot of Object.keys(wanted)) if (wanted[slot]) show(slot, wanted[slot], { force: true, keep });
@@ -222,6 +284,7 @@ onRender((page, keep) => {
     clear('old-slot');
     return;
   }
+  dropOutdated();
   const duo = state.comparing !== null;
   if (duo !== $('stage').classList.contains('duo')) {
     move($('slot'), { opacity: 0.6, transform: 'translateX(' + (duo ? 24 : -24) + 'px)' });
@@ -231,7 +294,7 @@ onRender((page, keep) => {
   $('old-slot').hidden = $('slot').firstElementChild.hidden = !duo;
   $('old-slot').firstElementChild.textContent = 'v' + state.comparing;
   $('slot').firstElementChild.textContent = t('v{live} atual', { live: page.live });
-  if (!covered) show('slot', '/a/' + page.id + '/' + (state.pinned ?? page.live) + '/', { keep, still: lifted });
+  if (!covered) show('slot', addressOf({ id: page.id, live: state.pinned ?? page.live }), { keep, still: lifted });
   if (duo) show('old-slot', '/a/' + page.id + '/' + state.comparing + '/');
   else clear('old-slot');
   for (const slot of Object.keys(wanted)) tellFrame(shown(slot), { tipo: 'sincronizar', ligado: duo });

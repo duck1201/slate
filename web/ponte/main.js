@@ -1,4 +1,5 @@
 /* Ponte entre a página publicada e a janela. Só vai na cópia servida à janela; o arquivo publicado não muda. */
+import './pace.js';
 import { say, on } from './talk.js';
 import { scrollState, restoreScroll } from './scroll.js';
 import { fieldState, fill } from './fields.js';

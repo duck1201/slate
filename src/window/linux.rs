@@ -114,6 +114,7 @@ pub fn attach(
         input.set_enable_preedit(true); // o wry desliga, e a pessoa deixaria de ver o acento enquanto digita
     }
     unlock_frame_rate(&native);
+    walk_like_a_browser(&native);
     guard_links(&native, home.to_owned());
     keep_downloads(&native);
     listen_keys(gtk_window, messenger.clone());
@@ -161,6 +162,30 @@ fn leave_in_order(messenger: Messenger) {
             glib::ControlFlow::Continue
         });
     }
+}
+
+const WHEEL_STEP: f64 = 120.0; // px por passo da roda: o que o Chromium anda
+
+/// O WebKit tira o passo da roda da altura da janela, e a página andava bem menos que num navegador. O touchpad, que
+/// já anda junto com o dedo, fica como está.
+fn walk_like_a_browser(view: &webkit2gtk::WebView) {
+    use gtk::glib::translate::ToGlibPtr;
+    view.connect_scroll_event(|view, event| {
+        let wheel = event
+            .source_device()
+            .is_some_and(|device| device.source() == gdk::InputSource::Mouse);
+        if wheel {
+            let usual = f64::from(view.allocated_height().max(1)).powf(2.0 / 3.0); // a conta do WebKit
+            let raw: *const gdk::ffi::GdkEventScroll = event.to_glib_none().0;
+            // SAFETY: é o evento que o GTK entrega em seguida ao WebKit, nesta mesma linha de execução.
+            unsafe {
+                let raw = raw.cast_mut();
+                (*raw).delta_x *= WHEEL_STEP / usual;
+                (*raw).delta_y *= WHEEL_STEP / usual;
+            }
+        }
+        Propagation::Proceed
+    });
 }
 
 /// O WebKit segura a página perto de 60 quadros; assim ela acompanha o monitor.

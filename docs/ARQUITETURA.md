@@ -58,7 +58,19 @@ O executável leva dentro a interface, a fonte, os textos e a skill.
   meio derruba o processo de rede do WebKit: é a CVE-2025-12105 da libsoup, sem correção no Debian 13 (3.6.5-3). Antes
   disso, trocar de página depressa derrubava umas seis vezes por minuto.
 - **Páginas vivas pesam:** na tela, só a que a pessoa vê e as opções que ela já abriu. Miniatura e capa são imagens.
+- **Volta instantânea:** as três últimas páginas ficam prontas, paradas e com `opacity: 0` por baixo (`frames.putAway`), e voltam
+  como foram deixadas. Paradas, não gastam processador. Com `visibility: hidden` elas voltariam sem rolar com a roda do mouse.
+  Versão nova, página apagada e Recarregar jogam a guardada fora.
 - **60 quadros:** o WebKit limita a página; `linux::unlock_frame_rate` solta.
+- **30 quadros até o primeiro clique:** o WebKit segura quadro de outra origem, e toda página nossa é isolada. A interface não tem
+  esse limite, então ela marca o passo por mensagem até a pessoa clicar (`web/ponte/pace.js`). Não troque por
+  `allow-same-origin`, que abriria a página para o resto.
+- **Passo da roda:** o WebKit usa a altura da janela elevada a 2/3 (87 px na janela padrão, 97 maximizada), e o Chromium, 120.
+  A rolagem parecia lenta sem perder quadro nenhum. `linux::walk_like_a_browser` iguala; o touchpad não muda.
+- **Lentidão, o que já foi medido** (26/12/2026, `tests/medir.py`, a 60 Hz). A placa de vídeo já é usada: não há o que ligar.
+  Não compensaram: anunciar ou guardar os módulos da ponte (a cascata inteira leva uns 6 ms), tirar o canto arredondado do palco,
+  parar as opções escondidas e guardar em memória o resumo das páginas (3 ms com 10, 34 ms com 300). Compensou não refazer a
+  lista a cada escolha: de 23 para 2 ms com 80 linhas. O gasto de processador oscila muito entre rodadas: alterne antes e depois.
 - **`TCP_NODELAY`:** sem ele cada resposta espera cerca de 40 ms.
 - **Tamanho da janela:** o tao conta a sombra; guardar esse número fazia a janela crescer a cada abertura.
 - **Acento enquanto se digita:** o wry desliga a prévia; `linux::attach` liga de novo.
@@ -100,7 +112,9 @@ O executável leva dentro a interface, a fonte, os textos e a skill.
 O teste da janela cobre rolagem, desenho, teclado, arrastar pela barra, maximizar, tela cheia, janela única e fechar. Ao mexer
 em `src/window`, confira também: redimensionar pela borda, acento enquanto digita, aviso do sistema e o clique nele, reabrir
 pelo aviso de atualização, link externo e download.
-Ao mexer na animação do menu lateral, olhe numa tela acima de 60 Hz: a sessão de teste só desenha a 60.
+Ao mexer em animação ou na troca de página, olhe numa tela acima de 60 Hz: a sessão de teste só desenha a 60. Para comparar tempo,
+quadros e gasto antes e depois, `python3 tests/medir.py`, com `SLATE_PROGRAMA` apontando o programa antigo.
 Windows e Mac: compilam no GitHub, e ninguém abriu a janela numa máquina de verdade. No Windows, `slate wait` ainda não percebe
 quando a sessão que o chamou morre, e a página fica marcada como atendida até ele ser encerrado.
+Som: uma página com áudio tocando se cala ao sair da tela e continua na volta. O teste não tem saída de som.
 Capa e foto de uma página muito lenta: o prazo de 700 ms conta de quando chega a vez dela; só dá para ver numa máquina carregada.

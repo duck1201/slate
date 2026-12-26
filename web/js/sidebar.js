@@ -11,6 +11,7 @@ import { asked } from './asking/requests.js';
 const LIMIT = 80;
 const GLIDE = 'cubic-bezier(.4, 0, .2, 1)'; // sai devagar e chega devagar
 let drawn = '',
+  marked = '',
   lastQuery = '',
   whole = false,
   peeking = false;
@@ -41,21 +42,28 @@ function signal(page) {
     : '';
 }
 
+/* o que muda numa linha quando a pessoa escolhe uma página: a marca de onde ela está e a de novidade */
+const isNew = page => page.id !== currentId() && seen.get(page.id) !== page.live;
+function mark(link, page) {
+  if (page.id === currentId()) link.setAttribute('aria-current', 'page');
+  else link.removeAttribute('aria-current');
+  link.classList.toggle('new', isNew(page));
+  if (isNew(page)) link.setAttribute('aria-label', t('{title}, novidade', { title: page.title }));
+  else link.removeAttribute('aria-label');
+}
+
 const row = page => {
-  const when = age(page.updated),
-    isCurrent = page.id === currentId(),
-    isNew = !isCurrent && seen.get(page.id) !== page.live;
+  const when = age(page.updated);
   const info = page.project
     ? [make('i', {}, page.project), make('i', {}, ' · ' + when.short)]
     : [make('i', {}, when.short)];
   const link = make(
     'a',
-    { href: '#' + page.id, title: page.title, className: isNew ? 'new' : '' },
+    { href: '#' + page.id, title: page.title },
     cover(page),
     make('div', { className: 'text' }, make('span', {}, page.title), make('small', {}, ...info, signal(page))),
   );
-  if (isCurrent) link.setAttribute('aria-current', 'page');
-  if (isNew) link.setAttribute('aria-label', t('{title}, novidade', { title: page.title }));
+  mark(link, page);
   link.onclick = event => {
     event.preventDefault();
     choose(page.id);
@@ -101,13 +109,14 @@ function placeHere() {
 }
 /* na primeira vez a lista ainda nem apareceu, e um título pode mudar de linha com a janela */
 new ResizeObserver(placeHere).observe($('list'));
+const from = distance => ({ transform: 'translateY(' + distance + 'px)', opacity: 1 });
+function slideHere(before) {
+  if (placeHere() && before && before !== here.offsetTop) move(here, from(before - here.offsetTop), 240, GLIDE);
+}
 function settle(before) {
-  const links = [...$('list').querySelectorAll('a')],
-    chosen = placeHere();
-  if (!before?.rows.size || links.length > TRAVEL) return;
-  const from = distance => ({ transform: 'translateY(' + distance + 'px)', opacity: 1 });
-  if (chosen && before.here && before.here !== here.offsetTop)
-    move(here, from(before.here - here.offsetTop), 240, GLIDE);
+  const links = [...$('list').querySelectorAll('a')];
+  if (!before?.rows.size || links.length > TRAVEL) return void placeHere();
+  slideHere(before.here);
   for (const link of links) {
     const old = before.rows.get(link.getAttribute('href')),
       now = link.parentElement.offsetTop;
@@ -116,15 +125,23 @@ function settle(before) {
   }
 }
 
+function choosing(visible) {
+  if (menuInside('#list')) closeMenu();
+  const links = [...$('list').querySelectorAll('a')],
+    pages = new Map(visible.map(page => ['#' + page.id, page])),
+    before = links.length > TRAVEL ? 0 : here.offsetTop;
+  for (const link of links) mark(link, pages.get(link.getAttribute('href')));
+  slideHere(before);
+}
+
 function draw() {
   const query = $('search').value.trim(),
     wanted = plain(query);
   const found = state.pages.filter(page => plain(page.title + ' ' + (page.project || '')).includes(wanted));
   const visible = query || whole ? found : found.slice(0, LIMIT);
-  /* redesenhar custa e tira o foco: só quando algo que aparece mudou */
+  /* redesenhar custa e tira o foco: só quando algo que aparece mudou. Escolher outra página só troca as marcas */
   const key = JSON.stringify([
     query,
-    currentId(),
     found.length,
     new Date().toDateString(),
     visible.map(page => [
@@ -137,10 +154,12 @@ function draw() {
       page.title,
       page.project,
       page.updated,
-      seen.get(page.id) === page.live,
     ]),
   ]);
-  if (key === drawn) return;
+  const marks = JSON.stringify([currentId(), visible.filter(isNew).map(page => page.id)]);
+  if (key === drawn && marks === marked) return;
+  marked = marks;
+  if (key === drawn) return choosing(visible);
   const before = drawn && query === lastQuery ? placesNow() : null;
   drawn = key;
   lastQuery = query;
