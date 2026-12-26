@@ -24,3 +24,9 @@ Botões que rodam comandos: testes, reiniciar um bot, gerar um build.
 - **Provavelmente não fazer:** pedir ao Claude ou rodar no terminal já resolve, e é a de maior risco.
 - Se fizer, depois da 2, porque a aprovação é a mesma peça: comando exato, aprovado uma vez, e de novo se mudar.
 - O botão é desenhado pelo Slate, fora da página. Dentro dela, a própria página poderia clicar.
+
+## 4. Apontar na foto de um programa nativo
+A sessão manda uma foto da janela do programa, e a pessoa clica, risca e pede em cima dela, sem refazer a tela em HTML.
+- **Fazer quando:** o Slate estiver sendo usado para mostrar tela de programa que já existe. É menor que a 1 e serve para
+  qualquer programa.
+- **Limite:** não acha o elemento no código. A sessão se guia pela foto e pelo que a pessoa escreveu.
