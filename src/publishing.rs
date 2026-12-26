@@ -93,6 +93,7 @@ impl Publisher {
             live: 0,
             versions: vec![],
             options: None,
+            deleted: None,
             question: None,
             rest: Default::default(),
         })

@@ -1,6 +1,6 @@
 //! Páginas e versões no disco: uma pasta por página, com meta.json e uma subpasta imutável por versão.
 
-use crate::disk::Disk;
+use crate::disk::{Disk, remove};
 use crate::error::{Error, Result};
 use crate::tr;
 use serde::{Deserialize, Serialize};
@@ -65,6 +65,9 @@ pub struct Page {
     pub options: Option<Offer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<Question>,
+    /// Quando foi para a lixeira.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted: Option<String>,
     /// Campos de versões futuras do programa passam sem se perder.
     #[serde(flatten)]
     pub rest: Map<String, Value>,
@@ -143,8 +146,17 @@ impl Shelf {
         Self::pages(&self.root)
     }
 
+    /// A apagada por último vem primeiro.
     pub fn trashed(&self) -> Vec<Page> {
-        Self::pages(&self.trash)
+        let mut pages = Self::pages(&self.trash);
+        pages.sort_by_cached_key(|page| {
+            std::cmp::Reverse(page.deleted.as_ref().unwrap_or(&page.updated).clone())
+        });
+        pages
+    }
+
+    pub fn trashed_folder(&self, id: &str) -> Result<PathBuf> {
+        self.folder_in(&self.trash, id)
     }
 
     pub fn version_dir(&self, id: &str, number: Option<u32>) -> Result<PathBuf> {
@@ -171,14 +183,52 @@ impl Shelf {
 
     pub fn delete(&self, id: &str) -> Result<()> {
         let _lock = self.disk.lock()?;
-        fs::rename(self.folder(id)?, self.trash.join(id))?;
+        let folder = self.folder(id)?;
+        // uma página estragada também pode ir embora, só que sem a data
+        if let Ok(mut page) = self.get(id) {
+            page.deleted = Some(now());
+            self.write(&page)?;
+        }
+        fs::rename(folder, self.trash.join(id))?;
         self.disk.touch()
     }
 
     pub fn recover(&self, id: &str) -> Result<()> {
         let _lock = self.disk.lock()?;
-        fs::rename(self.folder_in(&self.trash, id)?, self.root.join(id))?;
+        fs::rename(self.trashed_folder(id)?, self.root.join(id))?;
+        if let Ok(mut page) = self.get(id) {
+            page.deleted = None;
+            self.write(&page)?;
+        }
         self.disk.touch()
+    }
+
+    /// Sem volta: some do disco a pasta e as imagens que o programa fez dela. Só vale para o que já está na lixeira.
+    pub fn erase(&self, id: &str) -> Result<()> {
+        let _lock = self.disk.lock()?;
+        fs::remove_dir_all(self.trashed_folder(id)?)?;
+        for path in self.pictures() {
+            if owner(&path) == Some(id) {
+                remove(&path);
+            }
+        }
+        self.disk.touch()
+    }
+
+    /// Onde `covers` guarda as imagens das páginas: `id-versão.png`.
+    pub fn pictures_folder(&self) -> PathBuf {
+        self.root.join(".capas")
+    }
+
+    pub fn pictures(&self) -> Vec<PathBuf> {
+        let entries = fs::read_dir(self.pictures_folder())
+            .into_iter()
+            .flatten()
+            .flatten();
+        entries
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|kind| kind == "png"))
+            .collect()
     }
 
     pub fn export(&self, id: &str, target: &Path, number: Option<u32>) -> Result<PathBuf> {
@@ -189,6 +239,11 @@ impl Shelf {
         copy_tree(&source, target)?;
         Ok(target.to_owned())
     }
+}
+
+/// O id da página no nome da imagem.
+pub fn owner(path: &Path) -> Option<&str> {
+    Some(path.file_stem()?.to_str()?.rsplit_once('-')?.0)
 }
 
 fn copy_tree(source: &Path, target: &Path) -> Result<()> {

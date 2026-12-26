@@ -738,6 +738,22 @@ class ViewerTest(unittest.TestCase):
         self.click("#menu summary")
         self.assertEqual(self.js(seen), ["três", "dois", "um"])
 
+    def test_only_done_requests_show_at_once(self):
+        """Sem pedido aberto não há o que tirar da frente: nem dobra, nem linha separando nada."""
+        page = self.publish("Loja")
+        self.store.ask(page, 1, [{"pedido": "um"}, {"pedido": "dois"}])
+        self.store.finish(page, [1, 2])
+        self.open(page)
+        self.showing(page, 1)
+        self.click("#requests")
+        self.assertEqual(
+            self.js("[...document.querySelectorAll('#menu li p')].map(p => p.firstChild.data)"), ["dois", "um"]
+        )
+        self.assertTrue(self.js("[...document.querySelectorAll('#menu li p')].every(p => p.checkVisibility())"))
+        self.assertEqual(self.js("document.querySelectorAll('#menu details, #menu hr').length"), 0)
+        borders = "[...document.querySelectorAll('#menu *')].filter(n => parseFloat(getComputedStyle(n).borderTopWidth)).length"
+        self.assertEqual(self.js(borders), 0)
+
     def test_box_moves_only_with_a_decided_drag_on_its_title(self):
         page = self.publish("Loja", self.TOOLS)
         self.open(page)
@@ -869,11 +885,58 @@ class ViewerTest(unittest.TestCase):
         self.store.delete(gone)
         self.open(kept)
         self.showing(kept, 1)
-        self.click("#trash")
-        self.until("document.querySelector('#menu li')")
-        self.assertIn("Apagada ontem", self.text("#menu li"))
-        self.click("#menu li button")
+        self.open_trash(1)
+        self.assertIn("Apagada ontem", self.text("#trash-list li"))
+        self.click("#trash-list .recover")
         self.showing(gone, 1)
+        self.assertFalse(self.js("document.getElementById('trash-box').open"))
+
+    def open_trash(self, count):
+        self.click("#trash")
+        self.until(f"document.querySelectorAll('#trash-list li').length === {count}")
+
+    def test_trash_erases_only_after_confirming(self):
+        kept, first, second = (self.publish(title) for title in ("Fica", "Primeira", "Segunda"))
+        self.store.delete(first)
+        self.store.delete(second)
+        self.open(kept)
+        self.showing(kept, 1)
+        self.open_trash(2)
+        erase = f"#trash-list [data-page='{first}'] "
+        self.click(erase + ".erase")
+        self.assertEqual(self.text(erase + "small"), "Não dá para desfazer")
+        self.click(erase + ".sure .cancel")
+        self.pause(200)
+        self.assertEqual(len(self.store.trash()), 2)
+        self.click(erase + ".erase")
+        self.click(erase + ".sure .danger")
+        self.until("document.querySelectorAll('#trash-list li').length === 1")
+        self.assertEqual([page["id"] for page in self.store.trash()], [second])
+        self.assertTrue(self.js("document.getElementById('trash-box').open"))
+
+    def test_emptying_the_trash_spares_what_was_not_on_the_screen(self):
+        kept, late, *gone = (self.publish(title) for title in ("Fica", "Depois", "Uma", "Outra"))
+        for page in gone:
+            self.store.delete(page)
+        self.open(kept)
+        self.showing(kept, 1)
+        self.open_trash(2)
+        self.store.delete(late)  # outra sessão apagou enquanto a lixeira estava aberta
+        self.click("#trash-empty")
+        self.assertEqual(len(self.store.trash()), 3)
+        self.click("#trash-box footer .sure .danger")
+        self.until("!document.querySelector('#trash-list li')")
+        self.assertEqual([page["id"] for page in self.store.trash()], [late])
+
+    def test_trash_is_reachable_with_no_page_left(self):
+        page = self.publish("Única")
+        self.store.delete(page)
+        self.open()
+        self.until("!document.getElementById('empty-trash').hidden")
+        self.click("#empty-trash")
+        self.until("document.querySelector('#trash-list li')")
+        self.click("#trash-list .recover")
+        self.showing(page, 1)
 
     def test_help_opens_without_any_page(self):
         self.open()

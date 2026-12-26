@@ -13,7 +13,9 @@
 <link rel="stylesheet" href="/web/css/pergunta.css">
 <link rel="stylesheet" href="/web/css/avisos.css">
 <link rel="stylesheet" href="/web/css/opcoes.css">
+<link rel="stylesheet" href="/web/css/caixas.css">
 <link rel="stylesheet" href="/web/css/ajuda.css">
+<link rel="stylesheet" href="/web/css/lixeira.css">
 <link rel="stylesheet" href="/web/css/estreita.css">
 </head>
 <body class="bare">
@@ -75,7 +77,7 @@
   <div id="list"></div>
   <p id="none" hidden></p>
   <div id="side-foot">
-  <button id="trash" aria-haspopup="dialog" aria-expanded="false"><svg><use href="#i-trash"/></svg>{{Lixeira}}</button>
+  <button id="trash" aria-haspopup="dialog"><svg><use href="#i-trash"/></svg>{{Lixeira}}</button>
   <button id="help-open" class="icon" aria-label="{{Ajuda}}" title="{{Ajuda e atalhos (F1)}}"><svg><use href="#i-help"/></svg></button>
   </div>
 </nav>
@@ -89,8 +91,15 @@
 <section id="empty" hidden>
   <h2>{{Nenhuma página ainda}}</h2>
   <p>{{Peça no Claude Code: “me mostra isso em HTML”. A página abre aqui assim que ficar pronta.}}</p>
+  <button id="empty-trash" class="act" aria-haspopup="dialog" hidden><svg><use href="#i-trash"/></svg>{{Abrir a lixeira}}</button>
 </section>
 <div id="menu" role="menu" hidden></div>
+<dialog id="trash-box" aria-labelledby="trash-title">
+  <header><h2 id="trash-title">{{Lixeira}}</h2><small id="trash-sum" role="status"></small><button id="trash-close" class="icon" aria-label="{{Fechar}}" title="{{Fechar (Esc)}}"><svg><use href="#i-close"/></svg></button></header>
+  <ul id="trash-list"></ul>
+  <div id="trash-none" hidden><svg><use href="#i-trash"/></svg><h3>{{A lixeira está vazia}}</h3><p>{{O que você apagar fica guardado aqui até você apagar de vez}}</p></div>
+  <footer id="trash-foot" hidden></footer>
+</dialog>
 <dialog id="help" aria-labelledby="help-title">
   <header><h2 id="help-title">{{Ajuda}}</h2><button id="help-close" class="icon" aria-label="{{Fechar}}" title="{{Fechar (Esc)}}"><svg><use href="#i-close"/></svg></button></header>
   <h3>{{Pedir mudança}}</h3>

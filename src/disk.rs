@@ -35,6 +35,18 @@ pub fn remove(path: &Path) {
     };
 }
 
+/// Quantos bytes ocupa, com tudo o que há dentro.
+pub fn size(path: &Path) -> u64 {
+    let entries = fs::read_dir(path).into_iter().flatten().flatten();
+    entries
+        .map(|entry| match entry.metadata() {
+            Ok(about) if about.is_dir() => size(&entry.path()),
+            Ok(about) => about.len(),
+            Err(_) => 0,
+        })
+        .sum()
+}
+
 #[derive(Clone)]
 pub struct Disk {
     pub root: PathBuf,

@@ -3,7 +3,7 @@
 use crate::disk::remove;
 use crate::error::Result;
 use crate::export::{Look, draw_apart};
-use crate::shelf::Page;
+use crate::shelf::{Page, owner};
 use crate::store::Store;
 use std::collections::{BTreeSet, VecDeque};
 use std::fs;
@@ -44,7 +44,7 @@ pub struct Covers {
 
 impl Covers {
     pub fn new(store: Store, draw: Draw) -> Result<Self> {
-        let folder = store.root.join(".capas");
+        let folder = store.pictures_folder();
         fs::create_dir_all(&folder)?;
         Ok(Self {
             store,
@@ -178,8 +178,9 @@ impl Covers {
         remove(&draft);
         (self.draw)(&self.store, &job.id, &job.what, &draft, job.look)?;
         fs::rename(draft, &job.target)?;
-        let current = self.current(&job.id)?;
-        for old in self.images() {
+        // apagada enquanto se desenhava: a imagem não pode ficar para trás
+        let current = self.current(&job.id).inspect_err(|_| remove(&job.target))?;
+        for old in self.store.pictures() {
             if owner(&old) == Some(&job.id) && !current.contains(&old) {
                 remove(&old);
             }
@@ -200,14 +201,6 @@ impl Covers {
         Ok(options.chain([self.path(id, page.live)]).collect())
     }
 
-    fn images(&self) -> Vec<PathBuf> {
-        let entries = fs::read_dir(&self.folder).into_iter().flatten().flatten();
-        entries
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|kind| kind == "png"))
-            .collect()
-    }
-
     /// Imagem de página que não existe mais.
     fn forget_old(&self) {
         let known: BTreeSet<String> = self
@@ -217,17 +210,12 @@ impl Covers {
             .chain(self.store.trashed())
             .map(|page| page.id)
             .collect();
-        for path in self.images() {
+        for path in self.store.pictures() {
             if !owner(&path).is_some_and(|id| known.contains(id)) {
                 remove(&path);
             }
         }
     }
-}
-
-/// O id da página no nome da imagem.
-fn owner(path: &Path) -> Option<&str> {
-    Some(path.file_stem()?.to_str()?.rsplit_once('-')?.0)
 }
 
 #[cfg(test)]
@@ -272,7 +260,8 @@ mod tests {
     }
     fn names(covers: &Covers) -> Vec<String> {
         covers
-            .images()
+            .store
+            .pictures()
             .iter()
             .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
             .collect()
@@ -307,6 +296,19 @@ mod tests {
         assert_eq!(names(&covers), [format!("{}-2.png", page.id)]);
         fs::remove_dir_all(store.root.join(&page.id)).unwrap();
         covers.forget_old();
+        assert!(names(&covers).is_empty());
+    }
+
+    #[test]
+    fn page_erased_while_it_was_drawn_leaves_no_picture() {
+        let (_folder, store, page) = shop();
+        let draw = |store: &Store, id: &str, _: &str, target: &Path, _: Look| {
+            fs::write(target, "png")?;
+            store.delete(id)?;
+            store.erase(id)
+        };
+        let covers = Covers::new(store, Box::new(draw)).unwrap();
+        covers.make(&covers.cover(&page));
         assert!(names(&covers).is_empty());
     }
 

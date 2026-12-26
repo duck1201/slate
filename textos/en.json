@@ -387,6 +387,17 @@
     "Salvar": "Save",
     "{title}, novidade": "{title}, new",
     "… (cortado)": "… (cut)",
-    "Abrir {url} no navegador?": "Open {url} in the browser?"
+    "Abrir {url} no navegador?": "Open {url} in the browser?",
+    "Apagar de vez": "Delete forever",
+    "Apagar “{title}” de vez": "Delete “{title}” forever",
+    "Não dá para desfazer": "This can’t be undone",
+    "Esvaziar a lixeira": "Empty the trash",
+    "Apagar tudo": "Delete all",
+    "Apagar as {n} páginas? Não dá para desfazer": "Delete all {n} pages? This can’t be undone",
+    "{n} páginas, {size}": "{n} pages, {size}",
+    "1 página, {size}": "1 page, {size}",
+    "Apagada {when}": "Deleted {when}",
+    "O que você apagar fica guardado aqui até você apagar de vez": "What you delete stays here until you delete it forever",
+    "Abrir a lixeira": "Open the trash"
   }
 }

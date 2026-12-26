@@ -1,6 +1,6 @@
 /* Atalhos. A janela chama shortcut() direto, para valerem mesmo com o foco dentro da página. */
 import { t, language } from './textos.js';
-import { $ } from './dom.js';
+import { $, closable } from './dom.js';
 import { host } from './host.js';
 import { post } from './api.js';
 import { toast, guard } from './notices.js';
@@ -50,13 +50,14 @@ export function setOnly(on) {
 }
 
 addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !help.open) {
+  const covered = document.querySelector('dialog[open]');
+  if (event.key === 'Escape' && !covered) {
     if (isDrawing()) stopDrawing();
     else if (asking.picking || asking.target) cancelAsking();
     else foldQuestion();
     return;
   }
-  if (ARROWS[event.key] && bare(event) && !help.open && !event.target.closest?.('input, textarea')) {
+  if (ARROWS[event.key] && bare(event) && !covered && !event.target.closest?.('input, textarea')) {
     if (stepOption(ARROWS[event.key])) event.preventDefault();
     return;
   }
@@ -73,7 +74,4 @@ $('language').onclick = guard(async event => {
   await post('idioma', { idioma });
   location.reload();
 });
-$('help-close').onclick = () => help.close();
-help.onclick = event => {
-  if (event.target === help) help.close();
-};
+closable(help, $('help-close'));

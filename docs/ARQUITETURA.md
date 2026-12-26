@@ -42,6 +42,7 @@ O executável leva dentro a interface, a fonte, os textos e a skill.
 
 - A página roda isolada (`sandbox` sem `allow-same-origin`): sem internet, sem a API, sem ver outras páginas.
 - Ações exigem o cabeçalho `X-Slate`, que outra origem não consegue mandar, e o endereço certo em `Host`.
+- Apagar de vez só existe na janela, com confirmação, e só para o que já está na lixeira. Nenhum comando faz isso.
 - O pedido é escrito e enviado pela janela. Uma página não consegue pedir nada sozinha.
 - O que vem da página chega à sessão marcado como dado, não como instrução.
 - A interface fala com a janela por `/api/janela`, com uma chave sorteada a cada abertura. Um navegador comum que abra o mesmo

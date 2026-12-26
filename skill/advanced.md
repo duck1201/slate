@@ -57,4 +57,4 @@ addEventListener('slate', ({ detail: slate }) => {
 | `slate delete ID`, `recover ID`, `trash` | Moves to the trash, brings back, lists |
 | `slate publish … --no-open` | Publishes without opening the window |
 
-Delete only when the user asks.
+Delete only when the user asks. Deleting forever is up to them, in the trash of the window.

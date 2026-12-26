@@ -127,6 +127,36 @@ class PublishTest(Base):
         self.store.recover(page["id"])
         self.assertEqual([p["id"] for p in self.store.list()], [page["id"]])
 
+    def test_trash_says_when_and_how_much(self):
+        page_id = self.store.publish(self.page("x" * 5000))[0]["id"]
+        self.assertNotIn("deleted", self.store.get(page_id))
+        self.store.delete(page_id)
+        item = self.store.trash()[0]
+        self.assertGreaterEqual(item["deleted"], item["updated"])
+        self.assertGreater(item["tamanho"], 5000)
+        self.store.recover(page_id)
+        self.assertNotIn("deleted", self.store.get(page_id))
+
+    def test_erased_page_leaves_nothing_behind(self):
+        pages = [self.store.publish(self.page())[0]["id"] for _ in range(2)]
+        gone, kept = pages
+        covers = self.store.root / ".capas"
+        covers.mkdir(exist_ok=True)
+        for page_id in pages:
+            (covers / f"{page_id}-1.png").write_bytes(b"png")
+        with self.assertRaises(slate.NotFound):  # só apaga de vez o que já está na lixeira
+            self.store.erase(gone)
+        self.assertEqual(len(self.store.list()), 2)
+        for page_id in pages:
+            self.store.delete(page_id)
+        self.store.erase(gone)
+        self.assertEqual([page["id"] for page in self.store.trash()], [kept])
+        self.assertEqual([path for path in self.store.root.rglob("*") if gone in path.name], [])
+        self.assertTrue((covers / f"{kept}-1.png").exists())
+        with self.assertRaises(slate.NotFound):
+            self.store.recover(gone)
+        self.store.recover(kept)
+
     def test_id_cannot_leave_the_store(self):
         for bad in ("..", "../x", ".lixeira", "", "a/b"):
             with self.assertRaises(slate.NotFound):

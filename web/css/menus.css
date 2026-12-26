@@ -135,10 +135,28 @@
   border-radius: 0;
 }
 #menu.panel summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
   padding: 6px 10px;
   border-radius: 6px;
   color: var(--soft);
   cursor: default;
+}
+#menu.panel summary::-webkit-details-marker {
+  display: none;
+}
+#menu.panel summary svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 160ms var(--ease);
+}
+#menu.panel details[open] summary svg {
+  transform: rotate(180deg);
+}
+#menu.panel li > p::first-letter {
+  text-transform: uppercase;
 }
 #menu.panel summary:hover {
   background: #2b2b2b;

@@ -5,6 +5,7 @@ import { guard, leavePage } from './notices.js';
 import { state, current, currentId, render, leave } from './state.js';
 import './bar.js';
 import './sidebar.js';
+import './trash.js';
 import './versions.js';
 import './asking/requests.js';
 import './options.js';

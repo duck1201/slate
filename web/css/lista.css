@@ -267,8 +267,7 @@ body.closed #side {
   border-radius: 6px;
   color: var(--soft);
 }
-#trash:hover,
-#trash[aria-expanded='true'] {
+#trash:hover {
   background: var(--hover);
   color: var(--ink);
 }

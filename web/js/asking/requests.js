@@ -162,6 +162,15 @@ const discard = (page, item) =>
     });
   });
 
+/* com pedido aberto, o que já foi resolvido sai da frente, mas dá para conferir */
+const folded = rows =>
+  make(
+    'details',
+    { open: showDone, ontoggle: event => (showDone = event.target.open) },
+    make('summary', {}, rows.length > 1 ? t('Últimos {n} feitos', { n: rows.length }) : t('1 feito'), icon('down')),
+    make('ul', {}, ...rows),
+  );
+
 function panel(page) {
   const waiting = draftsOf(page.id),
     sent = asked(page);
@@ -190,14 +199,9 @@ function panel(page) {
       }),
     ),
   );
-  /* o que já foi resolvido sai da frente, mas dá para conferir */
-  const past = make(
-    'details',
-    { open: showDone, ontoggle: event => (showDone = event.target.open) },
-    make('summary', {}, done.length > 1 ? t('Últimos {n} feitos', { n: done.length }) : t('1 feito')),
-    make('ul', {}, ...done.map(item => row(item, t('Feito na v{n}', { n: item.feito_em })))),
-  );
-  if (done.length) list.append(make('li', { className: 'done' }, past));
+  const past = done.map(item => row(item, t('Feito na v{n}', { n: item.feito_em })));
+  if (!list.childElementCount) list.append(...past);
+  else if (past.length) list.append(make('li', { className: 'done' }, folded(past)));
   return waiting.length
     ? [
         list,

@@ -2,6 +2,7 @@
 
 use crate::covers::Covers;
 use crate::desktop::{open_with_system, save_download};
+use crate::disk::size;
 use crate::error::{Error, Result};
 use crate::export::export_file;
 use crate::pages::unquote;
@@ -412,7 +413,8 @@ impl Inside {
             ["a", id, version, ..] => self.page(asked, id, version),
             ["capa", id, number] => {
                 let covers = self.extras.covers.as_ref().ok_or_else(lost)?;
-                self.store.folder(id)?;
+                let kept = self.store.folder(id);
+                kept.or_else(|_| self.store.trashed_folder(id))?;
                 picture(covers.path(id, number.parse().map_err(|_| lost())?))
             }
             ["capa", id, token, key] => {
@@ -424,7 +426,7 @@ impl Inside {
             ["api", "paginas", id, "memoria"] => {
                 Ok(Reply::json(200, &self.store.notes.memory(id)?))
             }
-            ["api", "lixeira"] => Ok(Reply::json(200, &json!(self.store.trashed()))),
+            ["api", "lixeira"] => Ok(Reply::json(200, &json!(self.trash()))),
             _ => Err(lost()),
         }
     }
@@ -446,6 +448,19 @@ impl Inside {
             .replace('<', "&lt;");
         html = html.replacen("<html", &format!("<html data-slate='{about}'"), 1);
         Reply::new(html, "text/html; charset=utf-8").with("Content-Security-Policy", SHELL_POLICY)
+    }
+
+    fn trash(&self) -> Vec<Value> {
+        let covers = self.extras.covers.as_ref();
+        let look = |page: crate::shelf::Page| {
+            let mut whole = json!(page);
+            let folder = self.store.trashed_folder(&page.id);
+            whole["tamanho"] = json!(folder.map_or(0, |folder| size(&folder)));
+            whole["capa"] =
+                json!(covers.is_some_and(|covers| covers.path(&page.id, page.live).is_file()));
+            whole
+        };
+        self.store.trashed().into_iter().map(look).collect()
     }
 
     fn overview(&self) -> Vec<Value> {
@@ -665,6 +680,7 @@ impl Inside {
             "rascunhos" => store.notes.keep_drafts(id, data).map(|()| done),
             "apagar" => store.delete(id).map(|()| done),
             "recuperar" => store.recover(id).map(|()| done),
+            "eliminar" => store.erase(id).map(|()| done),
             "pasta" => {
                 open_with_system(&store.version_dir(id, None)?.to_string_lossy());
                 Ok(done)

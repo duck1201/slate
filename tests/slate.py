@@ -138,6 +138,12 @@ class Store:
     def _act(self, page_id, action, **data):
         return self._ask("POST", f"/api/paginas/{page_id}/{action}", data)
 
+    def trash(self):
+        return self._ask("GET", "/api/lixeira")
+
+    def erase(self, page_id):
+        self._act(page_id, "eliminar")
+
     def restore(self, page_id, number):
         return self._act(page_id, "restaurar", versao=number)
 

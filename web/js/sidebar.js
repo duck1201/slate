@@ -1,14 +1,11 @@
-/* A lista de páginas, a busca e a lixeira. */
+/* A lista de páginas e a busca. */
 import { t } from './textos.js';
 import { $, make, icon, plain, move, narrow } from './dom.js';
 import { age } from './time.js';
 import { host } from './host.js';
-import { read, act } from './api.js';
-import { toast, guard } from './notices.js';
 import { state, seen, current, currentId, pin, onRender } from './state.js';
 import { openMenu, closeMenu, menuInside } from './menus.js';
 import { pageMenu } from './actions.js';
-import { visit } from './updates.js';
 import { asked } from './asking/requests.js';
 
 const LIMIT = 80;
@@ -228,36 +225,6 @@ export function step(delta) {
   const next = state.pages[state.pages.findIndex(page => page.id === currentId()) + delta];
   if (next) location.hash = next.id;
 }
-
-/* o que foi apagado continua ao alcance depois que o aviso some */
-$('trash').onclick = guard(async event => {
-  const rows = (await read('lixeira')).map(page =>
-    make(
-      'li',
-      {},
-      make('p', {}, page.title, make('small', {}, (page.project ? page.project + ' · ' : '') + age(page.updated).long)),
-      make(
-        'button',
-        {
-          onclick: guard(async () => {
-            closeMenu();
-            await act(page.id, 'recuperar');
-            seen.set(page.id, page.live);
-            await visit(page.id);
-            toast(t('Página recuperada'));
-          }),
-        },
-        t('Recuperar'),
-      ),
-    ),
-  );
-  openMenu(
-    $('trash'),
-    [rows.length ? make('ul', {}, ...rows) : make('p', { className: 'nothing' }, t('A lixeira está vazia'))],
-    event,
-    true,
-  );
-});
 
 $('search').oninput = draw;
 $('side').onkeydown = event => {

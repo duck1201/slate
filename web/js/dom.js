@@ -16,6 +16,14 @@ export const plain = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowe
 export const capital = text => text.charAt(0).toUpperCase() + text.slice(1);
 export const shorten = (text, size) => (text.length > size ? text.slice(0, size - 1) + '…' : text);
 
+/* caixa que fecha no X e no clique fora dela */
+export function closable(box, button) {
+  button.onclick = () => box.close();
+  box.addEventListener('click', event => {
+    if (event.target === box) box.close();
+  });
+}
+
 export const narrow = matchMedia('(max-width: 720px)');
 export const calm = matchMedia('(prefers-reduced-motion: reduce)');
 export const EASE = 'cubic-bezier(.23, 1, .32, 1)';
