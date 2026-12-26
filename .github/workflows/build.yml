@@ -113,6 +113,25 @@ jobs:
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" "/DProgram=$PWD\${{ matrix.name }}\slate.exe" pacotes\windows.iss
           if ($LASTEXITCODE) { exit 1 }
+          # a picture of each step, as a person sees it
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Photo($name) {
+            Start-Sleep 3
+            $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $p = New-Object Drawing.Bitmap $b.Width, $b.Height
+            [Drawing.Graphics]::FromImage($p).CopyFromScreen(0, 0, 0, 0, $p.Size)
+            $p.Save("$PWD\setup-$name.png")
+          }
+          function Press($keys) { [Windows.Forms.SendKeys]::SendWait($keys) }
+          Start-Process .\slate-windows-x86_64-experimental-setup.exe '/LANG=en'
+          Start-Sleep 5; Photo 1
+          Press '%a'; Press '%n'; Photo 2
+          Press '%n'; Photo 3
+          Press '%i'; Start-Sleep 12; Photo 4
+          Press '%f'; Start-Sleep 3
+          Get-Process slate-windows* -ErrorAction SilentlyContinue | Stop-Process -Force
+          $left = "$env:LOCALAPPDATA\Programs\Slate\unins000.exe"
+          if (Test-Path $left) { Start-Process -Wait $left '/VERYSILENT /SUPPRESSMSGBOXES' }
           $before = [Environment]::GetEnvironmentVariable('Path', 'User')
           Start-Process -Wait .\slate-windows-x86_64-experimental-setup.exe '/VERYSILENT /SUPPRESSMSGBOXES'
           $app = "$env:LOCALAPPDATA\Programs\Slate"
@@ -141,4 +160,5 @@ jobs:
             slate-*.exe
             slate-*.pkg
             screen.png
+            setup-*.png
             window.log

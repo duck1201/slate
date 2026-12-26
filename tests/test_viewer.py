@@ -1195,7 +1195,7 @@ class ViewerTest(unittest.TestCase):
 
     def shots(self):
         return self.js(
-            "[...document.querySelectorAll('#save-list li')].map(n => [n.innerText.split('\\n')[0], n.querySelector('input').checked])"
+            "[...document.querySelectorAll('#save-list li')].map(n => [n.querySelector('span').textContent, n.querySelector('input').checked])"
         )
 
     def saving_at(self, name):
