@@ -1,8 +1,8 @@
 //! O que só o GTK e o WebKitGTK sabem, com as manhas dos dois.
 
 use super::{Message, Messenger};
-use crate::desktop::{downloads_folder, free_name, open_with_system};
-use crate::disk::{Disk, remove, token};
+use crate::desktop::{clean_name, downloads_folder, free_name, open_with_system};
+use crate::disk::{Disk, token};
 use crate::error::{Error, Result};
 use crate::export::{Look, Scene};
 use crate::pages::escape_html;
@@ -224,6 +224,34 @@ fn unlock_frame_rate(view: &webkit2gtk::WebView) {
     }
 }
 
+/// Do próprio Slate, ou do que a página já tem em mãos: nada disso passa pela rede.
+fn is_local(url: &str, home: &str) -> bool {
+    [home, "about:", "blob:", "data:"]
+        .iter()
+        .any(|start| url.starts_with(start))
+}
+
+/// Fora da tela não há pessoa para clicar: a página não sai para lugar nenhum. A regra de conteúdo não cobre isto, porque
+/// ela vale para o que a página carrega, e não para onde ela vai.
+fn stay_home(view: &webkit2gtk::WebView, home: String) {
+    view.connect_decide_policy(move |_, decision, kind| {
+        let leaves = match decision.downcast_ref::<NavigationPolicyDecision>() {
+            Some(found) if kind != PolicyDecisionType::Response => {
+                let request = found
+                    .navigation_action()
+                    .and_then(|action| action.request());
+                let url = request.and_then(|request| request.uri());
+                !url.is_some_and(|url| is_local(&url, &home))
+            }
+            _ => false,
+        };
+        if leaves {
+            decision.ignore();
+        }
+        leaves
+    });
+}
+
 /// Link para fora é o único caso que vai ao navegador, e só com clique da pessoa.
 fn guard_links(view: &webkit2gtk::WebView, home: String) {
     view.connect_decide_policy(move |_, decision, kind| {
@@ -240,7 +268,7 @@ fn guard_links(view: &webkit2gtk::WebView, home: String) {
             .and_then(|request| request.uri())
             .unwrap_or_default();
         let starts = |list: &[&str]| list.iter().any(|start| url.starts_with(start));
-        let local = starts(&[&home, "about:", "blob:", "data:"]);
+        let local = is_local(&url, &home);
         if local && navigation {
             return false;
         }
@@ -300,11 +328,7 @@ fn keep_downloads(view: &webkit2gtk::WebView) {
     };
     context.connect_download_started(|_, download| {
         download.connect_decide_destination(|download, suggested| {
-            let name = Path::new(suggested)
-                .file_name()
-                .filter(|name| !name.is_empty());
-            let name = name.unwrap_or("download".as_ref());
-            let target = free_name(downloads_folder().join(name));
+            let target = free_name(downloads_folder().join(clean_name(suggested)));
             download.set_destination(&gio::File::for_path(target).uri());
             true
         });
@@ -535,6 +559,7 @@ pub fn draw(
     // sem isto o WebKit gravaria na pasta pessoal o que a página baixasse sozinha
     context.connect_download_started(|_, download| download.cancel());
     let view = webkit2gtk::WebView::with_context(&context);
+    stay_home(&view, server.url.clone());
     if let Some(settings) = WebViewExt::settings(&view) {
         settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Never);
         // o retrato já é o resultado dos scripts da página: rodar de novo o desfaria
@@ -563,7 +588,7 @@ pub fn draw(
                 settled(view, Instant::now(), move |view| {
                     keep_screen(view, &target, move |kept| {
                         let stopped = |_| Err("snapshot".to_owned());
-                        finish(kept.and_then(|(_, saving)| saving.join().unwrap_or_else(stopped)));
+                        finish(kept.and_then(|shot| shot.save().join().unwrap_or_else(stopped)));
                     });
                 });
             }),
@@ -719,11 +744,50 @@ fn loaded(
 /// A imagem que outra linha de execução está comprimindo.
 type Saving = JoinHandle<std::result::Result<(), String>>;
 
-/// Fotografa a página inteira. Devolve a marca da imagem, para reconhecer uma igual, e quem a está gravando.
+/// Muda o tamanho do desenho junto com o da tela: a página continua vendo a mesma largura, e não se rearruma.
+fn zoom_to(view: &webkit2gtk::WebView, zoom: f64) {
+    let ratio = zoom / view.zoom_level();
+    let window = view
+        .toplevel()
+        .and_then(|top| top.downcast::<gtk::Window>().ok());
+    if let Some(window) = window {
+        let (wide, tall) = window.default_size();
+        let sized = |size: i32| (f64::from(size) * ratio).round() as i32;
+        window.set_default_size(sized(wide), sized(tall));
+        window.queue_resize();
+    }
+    view.set_zoom_level(zoom);
+}
+
+/// Uma foto ainda na memória. Só quem sabe se ela serve manda gravar.
+struct Shot {
+    data: Vec<u8>,
+    size: (i32, i32),
+    stride: i32,
+    target: PathBuf,
+}
+
+impl Shot {
+    /// Reconhece uma igual.
+    fn mark(&self) -> u64 {
+        let mut mark = DefaultHasher::new();
+        self.data.hash(&mut mark);
+        mark.finish()
+    }
+
+    fn save(self) -> Saving {
+        spawn(move || {
+            save_screen(self.data, self.size, self.stride, &self.target)
+                .map_err(|error| error.to_string())
+        })
+    }
+}
+
+/// Fotografa a página inteira.
 fn keep_screen(
     view: &webkit2gtk::WebView,
     target: &Path,
-    done: impl FnOnce(std::result::Result<(u64, Saving), String>) + 'static,
+    done: impl FnOnce(std::result::Result<Shot, String>) + 'static,
 ) {
     let target = target.to_owned();
     let page = view.clone();
@@ -732,31 +796,45 @@ fn keep_screen(
         "document.documentElement.scrollHeight",
         move |_, tall| {
             let tall = tall.parse::<f64>().unwrap_or_default();
-            if tall * page.zoom_level() > TALLEST {
-                page.set_zoom_level(1.0);
+            let zoom = page.zoom_level();
+            if zoom <= 1.0 || tall * zoom <= TALLEST {
+                return photograph_all(&page, target, done);
             }
-            page.snapshot(
-                SnapshotRegion::FullDocument,
-                SnapshotOptions::NONE,
-                Cancellable::NONE,
-                move |shot| {
-                    let kept = shot.map_err(|error| error.to_string()).and_then(|shot| {
-                        let mut whole =
-                            ImageSurface::try_from(shot).map_err(|_| "snapshot".to_owned())?;
-                        let (wide, tall, stride) = (whole.width(), whole.height(), whole.stride());
-                        whole.flush();
-                        let data = whole.data().map_err(|error| error.to_string())?.to_vec();
-                        let mut mark = DefaultHasher::new();
-                        data.hash(&mut mark);
-                        let saving = spawn(move || {
-                            save_screen(data, (wide, tall), stride, &target)
-                                .map_err(|error| error.to_string())
-                        });
-                        Ok((mark.finish(), saving))
-                    });
+            zoom_to(&page, 1.0);
+            glib::timeout_add_local_once(LEAST_CHANGE, move || {
+                let back = page.clone();
+                photograph_all(&page, target, move |kept| {
+                    zoom_to(&back, zoom); // a próxima tela volta ao tamanho de sempre
                     done(kept);
-                },
-            );
+                });
+            });
+        },
+    );
+}
+
+fn photograph_all(
+    page: &webkit2gtk::WebView,
+    target: PathBuf,
+    done: impl FnOnce(std::result::Result<Shot, String>) + 'static,
+) {
+    page.snapshot(
+        SnapshotRegion::FullDocument,
+        SnapshotOptions::NONE,
+        Cancellable::NONE,
+        move |shot| {
+            let kept = shot.map_err(|error| error.to_string()).and_then(|shot| {
+                let mut whole = ImageSurface::try_from(shot).map_err(|_| "snapshot".to_owned())?;
+                let (size, stride) = ((whole.width(), whole.height()), whole.stride());
+                whole.flush();
+                let data = whole.data().map_err(|error| error.to_string())?.to_vec();
+                Ok(Shot {
+                    data,
+                    size,
+                    stride,
+                    target,
+                })
+            });
+            done(kept);
         },
     );
 }
@@ -843,19 +921,14 @@ fn visit(tour: Rc<Tour>, place: usize) {
         move |view, _| {
             settled(view, Instant::now(), move |view| {
                 let target = tour.folder.join(format!("{name}.png"));
-                keep_screen(view, &target.clone(), move |kept| {
+                keep_screen(view, &target, move |kept| {
                     let fresh = match kept {
-                        Ok((mark, saving)) if tour.seen.borrow_mut().insert(mark) => {
-                            tour.saving.borrow_mut().push(saving);
+                        // a repetida nem chega ao disco: quem olha a pasta a teria como pronta
+                        Ok(shot) if tour.seen.borrow_mut().insert(shot.mark()) => {
+                            tour.saving.borrow_mut().push(shot.save());
                             true
                         }
-                        Ok((_, saving)) => {
-                            let _ = saving.join();
-                            remove(&target);
-                            remove(&small(&target));
-                            false
-                        }
-                        Err(_) => false,
+                        _ => false,
                     };
                     if !fresh {
                         tour.screens

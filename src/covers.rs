@@ -159,11 +159,12 @@ impl Covers {
             Ok(false) => return, // a página já andou: a imagem nova vem atrás
             Ok(true) => {}
             Err(_) => {
-                self.line
-                    .lock()
-                    .expect("fila")
-                    .failed
-                    .insert(job.target.clone());
+                let mut line = self.line.lock().expect("fila");
+                if self.store.get(&job.id).is_ok() {
+                    line.failed.insert(job.target.clone());
+                } else {
+                    line.asked.remove(&job.target); // foi para a lixeira, e pode voltar
+                }
             }
         }
         let _ = self.store.disk.touch();
@@ -330,6 +331,18 @@ mod tests {
         let covers = Covers::new(store, Box::new(draw)).unwrap();
         covers.make(&covers.cover(&page));
         assert!(names(&covers).is_empty());
+    }
+
+    #[test]
+    fn page_that_comes_back_from_the_trash_still_gets_its_cover() {
+        let (_folder, store, page) = shop();
+        let covers = covers(&store, true);
+        covers.ready(&page);
+        store.delete(&page.id).unwrap();
+        covers.make(&covers.next()); // a vez dela chegou enquanto estava na lixeira
+        store.recover(&page.id).unwrap();
+        covers.ready(&page);
+        assert_eq!(covers.line.lock().unwrap().waiting.len(), 1);
     }
 
     #[test]

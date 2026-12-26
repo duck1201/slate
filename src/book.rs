@@ -4,6 +4,7 @@ use crate::error::{Error, Result};
 
 /// As telas são desenhadas no dobro do tamanho, e o PDF conta em 1/72 de polegada: 96 px da página são 72 pontos.
 const POINTS: f64 = 0.75 / 2.0;
+const MOST_POINTS: f64 = 14_400.0; // leitores de PDF não passam disso
 
 struct Picture {
     wide: u32,
@@ -54,9 +55,16 @@ pub fn bind(sheets: &[Vec<u8>]) -> Result<Vec<u8>> {
         ),
         None,
     );
-    for (place, png) in sheets.iter().enumerate() {
-        let Picture { wide, tall, data } = open(png).ok_or_else(|| Error::new("PNG"))?;
-        let (width, height) = (f64::from(wide) * POINTS, f64::from(tall) * POINTS);
+    let pictures = sheets
+        .iter()
+        .map(|png| open(png).ok_or_else(|| Error::new("PNG")))
+        .collect::<Result<Vec<_>>>()?;
+    // uma tela alta demais vem sem o dobro do tamanho, mas é da mesma largura que as outras
+    let widest = pictures.iter().map(|one| one.wide).max().unwrap_or(1);
+    for (place, Picture { wide, tall, data }) in pictures.into_iter().enumerate() {
+        let points = (POINTS * f64::from(widest) / f64::from(wide.max(1)))
+            .min(MOST_POINTS / f64::from(tall.max(1)));
+        let (width, height) = (f64::from(wide) * points, f64::from(tall) * points);
         let own = 3 + place * 3;
         add(
             format!(

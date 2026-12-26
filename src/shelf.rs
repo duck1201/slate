@@ -74,9 +74,16 @@ pub struct Page {
 }
 
 pub fn now() -> String {
-    chrono::Utc::now()
-        .format("%Y-%m-%dT%H:%M:%S+00:00")
-        .to_string()
+    let now = time::OffsetDateTime::now_utc();
+    let (day, hour) = (now.date(), now.time());
+    let (month, second) = (u8::from(day.month()), hour.second());
+    format!(
+        "{:04}-{month:02}-{:02}T{:02}:{:02}:{second:02}+00:00",
+        day.year(),
+        day.day(),
+        hour.hour(),
+        hour.minute()
+    )
 }
 
 fn valid_id(id: &str) -> bool {

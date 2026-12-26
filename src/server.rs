@@ -552,12 +552,13 @@ impl Inside {
     }
 
     fn events(&self, stream: &mut TcpStream) -> std::io::Result<()> {
+        // antes do "pronto": o que mudar enquanto a janela lê a lista ainda vai ser avisado
+        let mut seen = (self.store.disk.signature(), self.store.presence.listeners());
         stream.write_all(
             b"HTTP/1.1 200 Slate\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\n\
               Connection: close\r\n\r\nretry: 1000\n\ndata: pronto\n\n",
         )?;
         let program = assets::stamp();
-        let mut seen = (self.store.disk.signature(), self.store.presence.listeners());
         let (mut beat, mut checked, mut told) = (Instant::now(), Instant::now(), false);
         while !self.stopping.load(Ordering::Relaxed) {
             sleep(Duration::from_millis(200));

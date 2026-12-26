@@ -8,7 +8,7 @@ const FIELDS_AND_SCROLL = 'tudo';
 const wanted = { slot: '', 'old-slot': '' },
   turns = { slot: 0, 'old-slot': 0 };
 const reveals = new WeakMap(),
-  answers = new Map(),
+  answers = new Set(), // perguntas feitas a uma página, que pode ter mais de uma esperando
   handlers = new Map(),
   arrivals = [];
 
@@ -28,13 +28,14 @@ export const onArrival = handler => arrivals.push(handler);
 export function askFrame(frame, data, reply, patience = 300) {
   return new Promise(resolve => {
     if (!frame) return resolve(null);
-    const done = value => {
-      answers.delete(frame);
+    const asked = { frame, reply, done };
+    function done(value) {
+      answers.delete(asked);
       clearTimeout(timer);
       resolve(value);
-    };
+    }
     const timer = setTimeout(done, patience, null); // página sem ponte ou travada não segura a troca
-    answers.set(frame, { reply, done });
+    answers.add(asked);
     tellFrame(frame, data);
   });
 }
@@ -51,8 +52,8 @@ addEventListener('message', event => {
     arrived(frame, 'pronto');
     return;
   }
-  const waiting = answers.get(frame);
-  if (waiting?.reply === data.tipo) return waiting.done(data);
+  const waiting = [...answers].find(one => one.frame === frame && one.reply === data.tipo);
+  if (waiting) return waiting.done(data);
   handlers.get(data.tipo)?.(data, frame, frame === mainFrame());
 });
 

@@ -1,7 +1,7 @@
 //! Windows e Mac, por enquanto só com o essencial: sem foto do que está na tela, sem capas e sem avisos do sistema.
 
 use super::{Message, Messenger};
-use crate::desktop::{downloads_folder, free_name};
+use crate::desktop::{clean_name, downloads_folder, free_name};
 use crate::error::{Error, Result};
 use crate::export::{Look, Scene};
 use crate::store::Store;
@@ -40,11 +40,7 @@ pub fn attach(
             let name = named
                 .filter(|name| !name.is_empty())
                 .unwrap_or_else(|| last.to_owned());
-            *path = free_name(downloads_folder().join(if name.is_empty() {
-                "download"
-            } else {
-                &name
-            }));
+            *path = free_name(downloads_folder().join(clean_name(&name)));
             true
         })
         .with_navigation_handler(move |url| {

@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 pub const LIST: &str = "lista.json";
 const END: &str = "fim.json";
@@ -139,24 +140,46 @@ fn discard(kept: &mut Vec<Kept>, gone: impl Fn(&Kept) -> bool) {
     });
 }
 
-/// Ao fechar o programa, e ao abrir: ele pode ter caído.
+const COMMAND: &str = "comando-";
+const COMMAND_LASTS: Duration = Duration::from_secs(600); // mais velha que isto, sobrou de um que caiu
+
+/// Ao fechar o programa, e ao abrir: ele pode ter caído. A pasta de um comando em andamento não é da janela.
 pub fn forget_old(store: &Store) {
-    remove(&store.root.join(".telas"));
+    let folder = store.root.join(".telas");
+    let working = |entry: &fs::DirEntry| {
+        let changed = entry.metadata().and_then(|about| about.modified());
+        entry.file_name().to_string_lossy().starts_with(COMMAND)
+            && changed.is_ok_and(|when| when.elapsed().is_ok_and(|age| age < COMMAND_LASTS))
+    };
+    let entries = fs::read_dir(&folder).into_iter().flatten().flatten();
+    entries
+        .filter(|entry| !working(entry))
+        .for_each(|entry| remove(&entry.path()));
+    let _ = fs::remove_dir(folder); // só sai se ficou vazia
 }
 
 impl Session {
     pub fn new(store: &Store, id: &str, number: u32) -> Result<(String, Self)> {
-        store.version_dir(id, Some(number))?;
         let name = token(8);
-        let folder = store.root.join(".telas").join(&name);
+        let session = Self::named(store, id, number, &name)?;
+        Ok((name, session))
+    }
+
+    /// Para um comando do terminal, que não depende de haver janela.
+    pub fn for_command(store: &Store, id: &str, number: u32) -> Result<Self> {
+        Self::named(store, id, number, &format!("{COMMAND}{}", token(8)))
+    }
+
+    fn named(store: &Store, id: &str, number: u32, name: &str) -> Result<Self> {
+        store.version_dir(id, Some(number))?;
+        let folder = store.root.join(".telas").join(name);
         fs::create_dir_all(&folder)?;
-        let session = Self {
+        Ok(Self {
             store: store.clone(),
             id: id.to_owned(),
             number,
             folder,
-        };
-        Ok((name, session))
+        })
     }
 
     /// Passa pelos menus da página e desenha cada tela. Demora: uns 400 ms por tela.
@@ -360,4 +383,43 @@ fn write_album<'a>(
         fs::copy(path, target.join(format!("{}.png", name.trim_end())))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::publishing::Details;
+
+    fn shop() -> (tempfile::TempDir, Store, String) {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::at(&folder.path().join("acervo")).unwrap();
+        let source = folder.path().join("p.html");
+        fs::write(&source, "<title>Loja</title>").unwrap();
+        let published = store.publisher.publish(&source, "", &Details::default());
+        let id = published.unwrap().0.id;
+        (folder, store, id)
+    }
+
+    /// Aqui o desenho sempre falha: o programa chamado é o destes testes, que não sabe desenhar.
+    #[test]
+    fn tour_that_fails_says_so_and_can_be_tried_again() {
+        let (_folder, store, id) = shop();
+        let shelved = Shelved::default();
+        let (place, session, _) = shelved.open(&store, &id, 1, SIZE).unwrap();
+        assert!(session.tour(SIZE, false).is_err());
+        let state = shelved.find(&place).unwrap().state();
+        assert_eq!(state["fim"], true);
+        assert!(state["erro"].is_string());
+        assert!(shelved.open(&store, &id, 1, SIZE).unwrap().2);
+    }
+
+    #[test]
+    fn window_that_opens_or_closes_does_not_stop_a_command_saving_screens() {
+        let (_folder, store, id) = shop();
+        let (_, window) = Session::new(&store, &id, 1).unwrap();
+        let command = Session::for_command(&store, &id, 1).unwrap();
+        forget_old(&store);
+        assert!(!window.folder.exists());
+        assert!(command.folder.exists());
+    }
 }

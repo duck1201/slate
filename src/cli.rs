@@ -383,7 +383,7 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<()> {
             let number =
                 version("version").map_or_else(|| store.get(id).map(|page| page.live), Ok)?;
             if given.get_flag("screens") {
-                let (_, session) = Session::new(&store, id, number)?;
+                let session = Session::for_command(&store, id, number)?;
                 let screens = session.save_all(&std::path::absolute(&target)?);
                 session.forget();
                 let screens = screens?;

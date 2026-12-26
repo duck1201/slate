@@ -6,12 +6,13 @@ use crate::requests::{Element, Request, State};
 use crate::shelf::Page;
 use crate::store::Store;
 use crate::tr;
-use chrono::DateTime;
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 const CODE_SUFFIXES: [&str; 5] = ["html", "htm", "js", "css", "svg"];
 const MAX_SOURCE: u64 = 3_000_000;
@@ -197,6 +198,10 @@ fn find_in_code(folder: &Path, element: &Element) -> Vec<String> {
 
 /// Mesmo elemento ou um dentro do outro. Num app de abas o seletor se repete, então a aba também conta.
 fn same_place(one: &Request, other: &Request) -> bool {
+    let from = |item: &Request| item.wish.origem.as_ref().map(|origin| origin.id.clone());
+    if from(one) != from(other) {
+        return false; // são páginas diferentes, e o mesmo seletor não quer dizer nada
+    }
     let tab = |item: &Request| {
         OPEN_TAB
             .captures(&item.wish.contexto)
@@ -263,10 +268,10 @@ fn last_change(page: &Page, item: &Request) -> Option<String> {
         return None;
     }
     let (asked, changed) = (
-        DateTime::parse_from_rfc3339(&item.criado).ok()?,
-        DateTime::parse_from_rfc3339(&seen.created).ok()?,
+        OffsetDateTime::parse(&item.criado, &Rfc3339).ok()?,
+        OffsetDateTime::parse(&seen.created, &Rfc3339).ok()?,
     );
-    let minutes = (asked - changed).num_seconds() as f64 / 60.0;
+    let minutes = (asked - changed).whole_seconds() as f64 / 60.0;
     let recent = (0.0..=RECENT_MINUTES).contains(&minutes);
     recent.then(|| {
         tr!(
@@ -364,7 +369,8 @@ fn describe_request(
     let (mut folder, mut owner) = (store.version_dir(&page.id, None)?, &page.id);
     if let Some(origin) = &wish.origem {
         owner = &origin.id;
-        // ela pode ter sido apagada
+        // ela pode ter sido apagada, e nos arquivos desta não há o que procurar
+        folder = PathBuf::new();
         if let Ok(theirs) = store.version_dir(owner, Some(origin.versao)) {
             lines.push(tr!("their_files", path = theirs.display()));
             folder = theirs;

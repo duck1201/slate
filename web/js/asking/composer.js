@@ -187,10 +187,11 @@ async function keepWish() {
   $('composer').classList.add('now'); // sai da frente na hora, senão aparece na foto
   $('composer').hidden = true;
   const drawn = hasInk(),
+    para = recipient()?.id || '', // se a pessoa sair da página durante a foto, o destino já teria sido esquecido
     { cenas, ...rest } = wish,
     [foto = '', ...fotos] = await photosFor(cenas, drawn);
   $('composer').classList.remove('now');
-  addDraft(id, { ...rest, para: recipient()?.id || '', pedido, foto, fotos, rabisco: drawn && Boolean(foto) });
+  addDraft(id, { ...rest, para, pedido, foto, fotos, rabisco: drawn && Boolean(foto) });
   return id === currentId();
 }
 const send = guard(async () => {

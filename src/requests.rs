@@ -282,7 +282,10 @@ impl RequestBox {
             return Ok(());
         }
         let mut items = self.all(id)?;
-        for item in items.iter_mut().filter(|item| numbers.contains(&item.n)) {
+        // um descartado depois de prometido (as opções guardam a promessa) continua descartado
+        let named =
+            |item: &&mut Request| numbers.contains(&item.n) && item.estado != State::Descartado;
+        for item in items.iter_mut().filter(named) {
             item.estado = State::Feito;
             item.feito_em = Some(version);
             self.drop_photos(id, item);
@@ -345,10 +348,12 @@ impl RequestBox {
             return Ok(());
         }
         gone.iter().for_each(|item| self.drop_photos(id, item));
-        let kept: Vec<Request> = self
-            .all(id)?
+        let items = self.all(id)?;
+        // o de número mais alto fica: sem ele, o próximo pedido repetiria um número que a sessão pode ter lido
+        let highest = items.iter().map(|item| item.n).max();
+        let kept: Vec<Request> = items
             .into_iter()
-            .filter(|item| !gone.iter().any(|old| old.n == item.n))
+            .filter(|item| Some(item.n) == highest || !gone.iter().any(|old| old.n == item.n))
             .collect();
         self.write(id, &kept)
     }

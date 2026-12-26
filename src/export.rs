@@ -150,6 +150,12 @@ pub fn draw_scene(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
+    // o que saiu pela metade não serve. A pasta das telas é de quem pediu, e é nela que fica dito o que houve
+    let give_up = || {
+        if look != Look::Screens {
+            crate::disk::remove(target);
+        }
+    };
     let (mut child, begin) = (command.spawn()?, Instant::now());
     let mut errors = child.stderr.take().expect("stderr");
     let reader = std::thread::spawn(move || {
@@ -164,7 +170,7 @@ pub fn draw_scene(
         if begin.elapsed() > LIMIT {
             let _ = child.kill();
             let _ = child.wait();
-            crate::disk::remove(target);
+            give_up();
             return Err(Error::new(tr!("too_slow")));
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -172,7 +178,7 @@ pub fn draw_scene(
     if status.success() && done.is_file() {
         return Ok(());
     }
-    crate::disk::remove(target); // o que saiu pela metade não serve
+    give_up();
     let said = reader.join().unwrap_or_default();
     let reason = said
         .lines()

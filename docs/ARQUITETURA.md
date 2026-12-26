@@ -41,6 +41,8 @@ O executável leva dentro a interface, a fonte, os textos e a skill.
 ## Segurança
 
 - A página roda isolada (`sandbox` sem `allow-same-origin`): sem internet, sem a API, sem ver outras páginas.
+- Fora da tela, quem desenha capa, PDF e imagem barra a navegação (`linux::stay_home`): a regra de conteúdo cobre o que a página
+  carrega, não para onde ela vai, e ela saía para a internet sozinha.
 - Ações exigem o cabeçalho `X-Slate`, que outra origem não consegue mandar, e o endereço certo em `Host`.
 - Apagar de vez só existe na janela, com confirmação, e só para o que já está na lixeira. Nenhum comando faz isso.
 - O pedido é escrito e enviado pela janela. Uma página não consegue pedir nada sozinha.
@@ -95,6 +97,12 @@ O executável leva dentro a interface, a fonte, os textos e a skill.
   setas ligam e o mouse desliga.
 - **Achar as telas:** `web/ponte/screens.js` reconhece menus pela marcação, pelo nome da classe ou por ter só um item
   aceso. O que ele não acha a pessoa acrescenta, navegando até lá.
+- **Tela muito alta:** acima do que o cairo desenha no dobro do tamanho, ela sai no tamanho normal, e a janela de desenho encolhe junto
+  (`linux::zoom_to`). Mudar só o zoom dobrava a largura que a página via, nela e em todas as seguintes.
+- **Volta que falha:** a pasta das telas fica, com o erro em `fim.json`. Sem ela, a caixa de salvar esperava para sempre.
+- **Memória que demora:** a página aparece em 400 ms, mas só escreve depois de saber o que estava guardado. Antes, uma resposta
+  lenta fazia a página gravar por cima.
+- **Número de pedido não se repete:** o descartado de número mais alto fica no arquivo, porque a sessão pode tê-lo lido.
 - **Retrato:** a tela aberta vai para o arquivo como está porque a página manda o próprio HTML daquele instante, sem os
   scripts, e ele é desenhado de novo fora da janela.
 - **Imagem que não veio:** toda imagem que o programa desenha passa por `dom.picture`, que tenta de novo. O WebKit guarda
@@ -114,7 +122,9 @@ em `src/window`, confira também: redimensionar pela borda, acento enquanto digi
 pelo aviso de atualização, link externo e download.
 Ao mexer em animação ou na troca de página, olhe numa tela acima de 60 Hz: a sessão de teste só desenha a 60. Para comparar tempo,
 quadros e gasto antes e depois, `python3 tests/medir.py`, com `SLATE_PROGRAMA` apontando o programa antigo.
-Windows e Mac: compilam no GitHub, e ninguém abriu a janela numa máquina de verdade. No Windows, `slate wait` ainda não percebe
+Windows e Mac: ninguém abriu a janela numa máquina de verdade. O código do Windows passou no `cargo check` em 26/12/2026; o do
+Mac ainda não foi compilado. O `.github/workflows/build.yml` tenta os dois, e só roda à mão. No Windows, `slate wait` ainda não percebe
 quando a sessão que o chamou morre, e a página fica marcada como atendida até ele ser encerrado.
 Som: uma página com áudio tocando se cala ao sair da tela e continua na volta. O teste não tem saída de som.
+Sair da página enquanto a foto do pedido é feita: o rascunho guarda a sessão escolhida. O teste não tem foto que demore.
 Capa e foto de uma página muito lenta: o prazo de 700 ms conta de quando chega a vez dela; só dá para ver numa máquina carregada.

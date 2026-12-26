@@ -1,13 +1,13 @@
 [package]
 name = "slate"
-version = "2.0.0"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
+repository = "https://github.com/duck1201/slate"
 description = "Local HTML pages made by Claude Code, with versions, in their own window"
 exclude = ["tests/*.py"]
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["string"] }
 getrandom = "0.4"
 html5gum = "0.9"
@@ -19,6 +19,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sys-locale = "0.3"
 tao = "0.38"
+time = { version = "0.3", features = ["parsing"] }
 unicode-normalization = "0.1"
 wry = "0.58"
 

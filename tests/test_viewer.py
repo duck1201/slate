@@ -1023,6 +1023,37 @@ class ViewerTest(unittest.TestCase):
         self.showing(page, 1)
         self.assertEqual(self.page_does("ler")[1:3], ["Ana", True])
 
+    def test_memory_that_comes_late_is_not_erased(self):
+        """Com a máquina ocupada a resposta demora. A página não pode seguir como se não houvesse nada guardado."""
+        page = self.publish(
+            "Lista",
+            "<input id=nome><script>document.documentElement.dataset.memoria = '';"
+            "addEventListener('slate', ({detail}) => detail.guardar('vezes', (detail.ler('vezes') || 0) + 1))</script>",
+        )
+        self.publish("Outra")
+        self.store.remember(page, {"campos": [{"onde": "#nome", "valor": "Ana"}], "valores": {"vezes": 7}})
+        self.open(self.store.overview()[0]["id"])
+        self.js(
+            "const real = fetch; globalThis.fetch = async (...asked) => { if (String(asked[0]).endsWith('/memoria')"
+            " && !asked[1]) await new Promise(done => setTimeout(done, 900)); return real(...asked); }; 1"
+        )
+        self.js(f"location.hash = '{page}'; 1")
+        self.showing(page, 1)
+        self.pause(1800)
+        self.assertEqual(self.store.memory(page)["valores"], {"vezes": 8})
+        self.assertEqual(self.store.memory(page)["campos"], [{"onde": "#nome", "valor": "Ana"}])
+
+    def test_two_questions_to_the_same_page_get_their_own_answers(self):
+        page = self.publish("Painel")
+        self.open(page)
+        self.showing(page, 1)
+        self.js(
+            "Promise.all([askFrame(shown('slot'), {tipo: 'retrato?'}, 'retrato', 2000), "
+            "askFrame(shown('slot'), {tipo: 'estado?'}, 'estado')]).then(all => { window.vieram = all.map(Boolean); }); 1"
+        )
+        self.until("window.vieram")
+        self.assertEqual(self.js("window.vieram"), [True, True])
+
     def test_closing_the_box_does_not_lose_the_text(self):
         page = self.publish("Mouse", self.AREA)
         self.open(page)

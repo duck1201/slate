@@ -72,8 +72,8 @@ fn shorten(text: &str) -> &str {
     &text[..end]
 }
 
-/// Grava em Downloads um arquivo cujo nome veio de fora: nunca oculto, nunca noutra pasta, nunca por cima de outro.
-pub fn save_download(name: &str, body: &[u8]) -> Result<PathBuf> {
+/// Um nome que veio de fora, bom para a pasta de downloads: nunca oculto, nunca noutra pasta, nunca vazio.
+pub fn clean_name(name: &str) -> String {
     let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let bad = |letter: &char| letter.is_control() || r#"<>:"|?*"#.contains(*letter);
     let clean: String = last.chars().filter(|letter| !bad(letter)).collect();
@@ -84,7 +84,16 @@ pub fn save_download(name: &str, body: &[u8]) -> Result<PathBuf> {
         Some((stem, kind)) if kind.len() <= 16 => format!("{}.{kind}", shorten(stem)),
         _ => shorten(clean).to_owned(),
     };
-    let wanted = downloads_folder().join(if name.is_empty() { "download" } else { &name });
+    if name.is_empty() {
+        "download".to_owned()
+    } else {
+        name
+    }
+}
+
+/// Grava em Downloads um arquivo que a página criou, nunca por cima de outro.
+pub fn save_download(name: &str, body: &[u8]) -> Result<PathBuf> {
+    let wanted = downloads_folder().join(clean_name(name));
     for path in numbered(&wanted) {
         match fs::OpenOptions::new()
             .write(true)

@@ -14,6 +14,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 from urllib.parse import quote
@@ -332,6 +333,36 @@ class RequestTest(Base):
         self.store.ask(self.page_id, 2, [{**wish, "pedido": "vazio", "contexto": "aba aberta: Macros; tela 900×700"}])
         self.assertNotIn("apertado", self.cli("pedidos", self.page_id)[1])
 
+    def test_number_of_a_discarded_request_is_never_given_to_another(self):
+        """A sessão pode ter lido o 2 antes do descarte: ao dizer que o resolveu, fecharia um pedido que nem viu."""
+        for text in ("um", "dois"):
+            self.store.ask(self.page_id, 1, [{"pedido": text}])
+        self.cli("pedidos", self.page_id)
+        self.store.dismiss(self.page_id, 2)
+        self.store.dismiss(self.page_id, 1)
+        self.store.ask(self.page_id, 1, [{"pedido": "três"}])
+        self.assertEqual([item["n"] for item in self.store.requests(self.page_id)], [3])
+
+    def test_same_address_in_another_page_is_not_the_same_place(self):
+        other = self.store.publish(self.page(title="Mouse"))[0]["id"]
+        wish = {"pedido": "apertado", "seletor": "main > div"}
+        self.store.ask(self.page_id, 1, [wish])
+        self.store.publish(self.page(), page_id=self.page_id, base=1, done=[1])
+        self.store.hand(other, 1, [{**wish, "pedido": "usa este"}], self.page_id)
+        text = self.cli("pedidos", self.page_id)[1]
+        self.assertIn("usa este", text)
+        self.assertNotIn("apertado", text)
+
+    def test_page_that_is_gone_is_not_looked_for_in_this_one(self):
+        """Os arquivos dela já não estão lá: uma linha achada nesta página levaria a sessão ao lugar errado."""
+        page_id = self.store.publish(self.page("<img id=foto src=a.png>", title="Loja"))[0]["id"]
+        other = self.store.publish(self.page("<img id=foto src=b.png>", title="Mouse"))[0]["id"]
+        self.store.hand(other, 1, [{"pedido": "igual", "seletor": "#foto", "html": '<img id="foto">'}], page_id)
+        self.store.delete(other)
+        text = self.cli("pedidos", page_id)[1]
+        self.assertIn("igual", text)
+        self.assertNotIn("código:", text)
+
     def test_photo_travels_with_the_request_and_leaves_when_done(self):
         photos = self.store.root / ".fotos"
         photos.mkdir()
@@ -547,6 +578,12 @@ class OptionsTest(Base):
         _, text, _ = self.cli("pedidos", page_id)
         self.assertIn('ESCOLHA: a pessoa ficou com "Opção C: Densa", que já virou a v2', text)
         self.assertEqual([item["estado"] for item in self.store.requests(page_id)], ["feito", "feito"])
+
+    def test_choice_does_not_bring_back_a_discarded_request(self):
+        page_id = self.offer()["id"]
+        self.store.dismiss(page_id, 1)
+        self.store.choose(page_id, "a")
+        self.assertEqual([item["pedido"] for item in self.store.requests(page_id)], ["Opção A: Clara"])
 
     def test_new_version_drops_options_about_the_old_one(self):
         page_id = self.offer()["id"]
@@ -817,6 +854,17 @@ class SaveTest(Base):
         self.store.erase(pages[4])
         self.assertFalse((kept / places[4]).exists())  # apagada de vez, some daqui também
 
+    def test_repeated_screen_never_reaches_the_disk(self):
+        """Gravada e depois apagada, ela era anunciada como pronta, e a janela pedia uma imagem que já não existia."""
+        menu = "<nav><button class=on>Um</button><button>Dois</button><button>Três</button></nav>"
+        page_id = self.store.publish(self.page(menu))[0]["id"]
+        place = self.store._act(page_id, "telas", numero=1)["lugar"]
+        folder, seen, limit = self.store.root / ".telas" / place, set(), time.monotonic() + 40
+        while not (folder / "fim.json").exists():
+            self.assertLess(time.monotonic(), limit)
+            seen |= {path.name for path in folder.glob("*.png")}
+        self.assertEqual(seen, {"1.png", "1.p.png"})
+
     def test_new_choice_stops_the_one_still_being_drawn(self):
         one, other = (self.store.publish(self.page(self.PRODUCT))[0]["id"] for _ in range(2))
         first = self.store._act(one, "telas", numero=1)["lugar"]
@@ -870,6 +918,48 @@ class SaveTest(Base):
         with mock.patch.dict(os.environ, {"HOME": str(home), "XDG_CONFIG_HOME": str(home)}):
             self.assertEqual(self.cli("salvar", page["id"], self.tmp / "p.png")[0], 0)
         self.assertEqual([path.name for path in home.rglob("*.csv")], [])
+
+    def test_drawing_a_page_never_reaches_the_network(self):
+        """Na janela é ela quem barra a saída. Fora da tela não havia ninguém, e a página ia sozinha para onde quisesse."""
+        visits = []
+
+        class Stranger(BaseHTTPRequestHandler):
+            def do_GET(self):
+                visits.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Stranger) as stranger:
+            threading.Thread(target=stranger.serve_forever, daemon=True).start()
+            self.addCleanup(stranger.shutdown)
+            address = f"http://127.0.0.1:{stranger.server_port}/"
+            bodies = {
+                "codigo": f"<script>location.href = '{address}codigo?segredo'</script>",
+                "meta": f"<meta http-equiv=refresh content='0;url={address}meta'>",
+                "quadro": f"<iframe src='{address}quadro'></iframe>",
+            }
+            for name, body in bodies.items():
+                page = self.store.publish(self.page(f"{body}<h1>Relatório</h1>"))[0]
+                self.assertEqual(self.cli("salvar", page["id"], self.tmp / f"{name}.png")[0], 0)
+                self.assertGreater((self.tmp / f"{name}.png").stat().st_size, 5000, "a página continua sendo desenhada")
+            stranger.shutdown()
+        self.assertEqual(visits, [])
+
+    def test_very_tall_screen_keeps_its_layout_and_the_next_ones(self):
+        body = """<style>body{margin:0}nav{height:40px}</style><nav><button class=on>Um</button>
+          <button onclick="alto.style.height='800vw'">Dois</button><button onclick="alto.style.height='30vw'">Três</button>
+          </nav><div id=alto style="height:300px;background:linear-gradient(red,blue)"></div>"""
+        page = self.store.publish(self.page(body))[0]
+        self.assertEqual(self.cli("salvar", page["id"], self.tmp / "t.pdf", "--telas")[0], 0)
+        info = subprocess.run(["pdfinfo", "-l", "9", self.tmp / "t.pdf"], capture_output=True, text=True).stdout
+        sizes = [tuple(map(float, found)) for found in re.findall(r"size: +([\d.]+) x ([\d.]+)", info)]
+        self.assertEqual(len(sizes), 3)
+        for (width, height), tall in zip(sizes, (900, 40 + 1280 * 8, 900), strict=True):
+            self.assertAlmostEqual(width, 1280 * 0.75, delta=1)
+            self.assertAlmostEqual(height, tall * 0.75, delta=2)
 
     def test_install_writes_the_menu_entry(self):
         with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(self.tmp / "dados"), "HOME": str(self.tmp)}):
