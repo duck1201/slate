@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Slate
+Comment=Pages made by Claude
+Comment[pt]=Páginas feitas pelo Claude
+Exec=slate open
+Icon=slate
+Terminal=false
+Categories=Development;
+StartupWMClass=slate
+StartupNotify=false

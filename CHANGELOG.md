@@ -3,6 +3,18 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org).
 
+## [1.0.1] - 2026-12-26
+
+### Added
+
+- Packages for Debian, Ubuntu, Fedora and openSUSE, and an AppImage that brings its own WebKit.
+- Experimental installers for Windows and macOS.
+
+### Fixed
+
+- Slate finds itself again when it runs from an AppImage, and what it opens does not inherit the libraries of the image.
+- On Windows, the files of WebView2 no longer land beside the program.
+
 ## [1.0.0] - 2026-12-26
 
 First public release.
@@ -21,4 +33,5 @@ First public release.
 
 - Pages run isolated: no internet, no access to files or to each other. This also holds while a cover, PDF or image is drawn.
 
+[1.0.1]: https://github.com/duck1201/slate/releases/tag/v1.0.1
 [1.0.0]: https://github.com/duck1201/slate/releases/tag/v1.0.0

@@ -22,18 +22,21 @@ A interface e os comandos existem em português e inglês. O Slate segue o idiom
 
 ## Instalar
 
-O Slate é feito para Linux, em x86-64: Ubuntu 22.04, Debian 12 ou mais novos. No Debian e no Ubuntu, instale o que a janela
-precisa:
+Baixe da [última release](https://github.com/duck1201/slate/releases/latest):
 
-    sudo apt install libwebkit2gtk-4.1-0
+| Sistema | Arquivo |
+| --- | --- |
+| Debian 12, Ubuntu 22.04 ou mais novos | `slate_VERSÃO_amd64.deb`, com `sudo apt install ./slate_*.deb` |
+| Fedora, openSUSE | `slate-VERSÃO-1.x86_64.rpm`, com `sudo dnf install ./slate-*.rpm` ou `sudo zypper install ./slate-*.rpm` |
+| Outro Linux com área de trabalho | `Slate-x86_64.AppImage`, que leva o próprio WebKit. Torne executável e ponha no `PATH` com o nome `slate` |
+| Windows 10 e 11, **experimental** | `slate-windows-x86_64-experimental-setup.exe`, ou o `.zip` |
+| macOS 11 ou mais novo, **experimental** | `slate-macos-universal-experimental.pkg`, ou o `.tar.gz` |
 
-Depois baixe o executável da [última release](https://github.com/duck1201/slate/releases/latest) e confira:
+O `SHA256SUMS`, na mesma página, traz a soma de cada arquivo. Tudo para Linux é x86-64.
 
-    curl -LO https://github.com/duck1201/slate/releases/latest/download/slate-linux-x86_64.tar.gz
-    curl -LO https://github.com/duck1201/slate/releases/latest/download/SHA256SUMS
-    sha256sum -c SHA256SUMS
-    tar -xzf slate-linux-x86_64.tar.gz
-    install -D slate-linux-x86_64/slate ~/.local/bin/slate
+O Slate é feito para Linux. No Windows e no macOS ele abre e mostra as páginas, mas ninguém usou no dia a dia ainda, e faltam foto, PDF e avisos
+do sistema. Esses arquivos não são assinados, e o sistema avisa antes de abrir: no Windows, escolha "Mais informações" e
+"Executar assim mesmo"; no macOS, permita em Ajustes do Sistema, Privacidade e Segurança.
 
 Ou compile com o [Rust](https://rustup.rs):
 
@@ -48,9 +51,6 @@ Por fim:
 
 Isso põe o Slate no menu de aplicativos e ensina o Claude Code a usá-lo, em `~/.claude/skills/slate`. Se o comando não for
 encontrado, ponha `~/.local/bin` no seu `PATH`.
-
-Há também código para Windows e macOS, mas é **experimental**: não há executável pronto, ninguém conferiu numa máquina de verdade
-ainda, e nele faltam foto, PDF e avisos do sistema.
 
 ## Usar
 

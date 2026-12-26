@@ -14,7 +14,15 @@ pub const SYSTEM_BAR: bool = true;
 pub const PHOTOGRAPHS: bool = false;
 pub const TELLS_FULL: bool = false;
 
-pub fn prepare() {}
+/// O WebView2 guardaria os arquivos dele ao lado do programa: sujaria a pasta da instalação, ou nem poderia gravar.
+pub fn prepare() {
+    #[cfg(windows)]
+    // SAFETY: a janela ainda não começou outra linha de execução.
+    unsafe {
+        let folder = crate::store::data_folder().join("slate/.webview2");
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", folder);
+    }
+}
 
 pub fn controls() -> Vec<&'static str> {
     vec![]

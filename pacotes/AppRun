@@ -1,0 +1,18 @@
+#!/bin/sh
+# O começo do AppImage. O WebKit que vai junto acha os processos dele a partir da pasta atual (ver linux.sh), então os
+# comandos que o usam rodam de dentro da imagem. Os outros ficam onde a pessoa está: o caminho que ela deu é de lá.
+here=$(dirname "$(readlink -f "$0")")
+export APPDIR="$here"
+export GIO_MODULE_DIR="$here/usr/lib/gio"
+export GSETTINGS_SCHEMA_DIR="$here/usr/share/glib-2.0/schemas"
+export GTK_PATH="$here/usr/lib/gtk-3.0"
+case "$1" in
+window | janela | draw | desenhar)
+  if [ -n "$SLATE_DIR" ]; then
+    SLATE_DIR=$(realpath -m "$SLATE_DIR")
+    export SLATE_DIR
+  fi
+  cd "$here/usr" || exit 1
+  ;;
+esac
+exec "$here/usr/bin/slate" "$@"

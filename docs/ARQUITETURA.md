@@ -15,6 +15,7 @@ publicada) fica atrás de um adaptador, e só ele sabe as manhas.
 | `web/ponte/`  | Os módulos que entram em cada página servida à janela                                                   |
 | `icones/`     | O ícone do programa                                                                                     |
 | `skill/`      | O que ensina o Claude Code a usar o Slate                                                               |
+| `pacotes/`    | O que monta os pacotes: `linux.sh` faz todos os de Linux, e `windows.iss`, o instalador do Windows |
 | `tests/`      | Comandos e servidor, interface no WebKit, janela de verdade. `slate.py` é o programa visto pelos testes |
 
 ## Miolo
@@ -103,6 +104,8 @@ O executável leva dentro a interface, a fonte, os textos e a skill.
 - **Memória que demora:** a página aparece em 400 ms, mas só escreve depois de saber o que estava guardado. Antes, uma resposta
   lenta fazia a página gravar por cima.
 - **Número de pedido não se repete:** o descartado de número mais alto fica no arquivo, porque a sessão pode tê-lo lido.
+- **AppImage:** o WebKit procura os processos dele num caminho fixo. `pacotes/linux.sh` troca esse caminho por um relativo do mesmo
+  tamanho, e `pacotes/AppRun` roda de dentro da imagem só os comandos que usam o WebKit: os outros recebem caminhos da pessoa.
 - **Retrato:** a tela aberta vai para o arquivo como está porque a página manda o próprio HTML daquele instante, sem os
   scripts, e ele é desenhado de novo fora da janela.
 - **Imagem que não veio:** toda imagem que o programa desenha passa por `dom.picture`, que tenta de novo. O WebKit guarda
@@ -122,8 +125,8 @@ em `src/window`, confira também: redimensionar pela borda, acento enquanto digi
 pelo aviso de atualização, link externo e download.
 Ao mexer em animação ou na troca de página, olhe numa tela acima de 60 Hz: a sessão de teste só desenha a 60. Para comparar tempo,
 quadros e gasto antes e depois, `python3 tests/medir.py`, com `SLATE_PROGRAMA` apontando o programa antigo.
-Windows e Mac: ninguém abriu a janela numa máquina de verdade. O código do Windows passou no `cargo check` em 26/12/2026; o do
-Mac ainda não foi compilado. O `.github/workflows/build.yml` tenta os dois, e só roda à mão. No Windows, `slate wait` ainda não percebe
+Windows e Mac: em 26/12/2026 a janela abriu e mostrou uma página nas máquinas do GitHub, e os instaladores funcionaram. Ninguém usou
+no dia a dia. O `.github/workflows/build.yml` monta os dois, tira uma foto da tela, e só roda à mão. No Windows, `slate wait` ainda não percebe
 quando a sessão que o chamou morre, e a página fica marcada como atendida até ele ser encerrado.
 Som: uma página com áudio tocando se cala ao sair da tela e continua na volta. O teste não tem saída de som.
 Sair da página enquanto a foto do pedido é feita: o rascunho guarda a sessão escolhida. O teste não tem foto que demore.

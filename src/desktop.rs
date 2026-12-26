@@ -15,6 +15,7 @@ pub fn open_with_system(what: &str) {
         "macos" => Command::new("open"),
         _ => Command::new("xdg-open"),
     };
+    assets::leave_appimage(&mut opener);
     let started = opener
         .arg(what)
         .stdin(Stdio::null())

@@ -22,17 +22,21 @@ The interface and the commands come in English and Portuguese. Slate follows you
 
 ## Install
 
-Slate is made for Linux, on x86-64: Ubuntu 22.04, Debian 12 or newer. On Debian and Ubuntu, install what the window needs:
+Download from the [latest release](https://github.com/duck1201/slate/releases/latest):
 
-    sudo apt install libwebkit2gtk-4.1-0
+| System | File |
+| --- | --- |
+| Debian 12, Ubuntu 22.04 or newer | `slate_VERSION_amd64.deb`, with `sudo apt install ./slate_*.deb` |
+| Fedora, openSUSE | `slate-VERSION-1.x86_64.rpm`, with `sudo dnf install ./slate-*.rpm` or `sudo zypper install ./slate-*.rpm` |
+| Any other Linux with a desktop | `Slate-x86_64.AppImage`, which brings its own WebKit. Make it executable, and name it `slate` in your `PATH` |
+| Windows 10 and 11, **experimental** | `slate-windows-x86_64-experimental-setup.exe`, or the `.zip` |
+| macOS 11 or newer, **experimental** | `slate-macos-universal-experimental.pkg`, or the `.tar.gz` |
 
-Then download the executable from the [latest release](https://github.com/duck1201/slate/releases/latest) and check it:
+`SHA256SUMS`, on the same page, has the checksum of each file. Everything for Linux is x86-64.
 
-    curl -LO https://github.com/duck1201/slate/releases/latest/download/slate-linux-x86_64.tar.gz
-    curl -LO https://github.com/duck1201/slate/releases/latest/download/SHA256SUMS
-    sha256sum -c SHA256SUMS
-    tar -xzf slate-linux-x86_64.tar.gz
-    install -D slate-linux-x86_64/slate ~/.local/bin/slate
+Slate is made for Linux. On Windows and macOS it opens and shows pages, but nobody has used it there day to day yet, and photos, PDF and
+system notifications are missing. Those files are not signed, so the system warns before opening them: on Windows, choose
+"More info" and "Run anyway"; on macOS, allow it in System Settings, Privacy & Security.
 
 Or build it with [Rust](https://rustup.rs):
 
@@ -47,9 +51,6 @@ Finally:
 
 It adds Slate to the application menu and teaches Claude Code to use it, in `~/.claude/skills/slate`. If the command is not
 found, add `~/.local/bin` to your `PATH`.
-
-There is also code for Windows and macOS, but it is **experimental**: there is no ready-made executable, nobody has checked it
-on a real machine yet, and photos, PDF and system notifications are missing there.
 
 ## Use
 

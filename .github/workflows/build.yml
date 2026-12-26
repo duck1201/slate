@@ -25,25 +25,120 @@ jobs:
       - run: xvfb-run -a /usr/bin/python3 -m unittest test_slate test_viewer
         working-directory: tests
 
-  build:
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir out
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" ubuntu:22.04 bash /src/pacotes/linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            out/slate*
+            out/*.AppImage
+
+  # Experimental: compiled, tested by "cargo test" and opened once, with a picture of the screen to look at.
+  desktop:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, name: slate-linux-x86_64 }
           - { os: windows-latest, name: slate-windows-x86_64-experimental }
-          - { os: macos-latest, name: slate-macos-arm64-experimental }
+          - { os: macos-latest, name: slate-macos-universal-experimental }
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev
       - run: rustup update stable
-      - run: cargo build --release
+      - run: cargo test --locked
+      - name: Build for Windows
+        if: runner.os == 'Windows'
+        run: |
+          RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked --target x86_64-pc-windows-msvc
+          mkdir -p "${{ matrix.name }}"
+          cp target/x86_64-pc-windows-msvc/release/slate.exe "${{ matrix.name }}/"
+      - name: Build for macOS, Intel and Apple Silicon in one file
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin
+          mkdir -p "${{ matrix.name }}"
+          lipo -create -output "${{ matrix.name }}/slate" target/{x86_64,aarch64}-apple-darwin/release/slate
+          codesign --force --sign - "${{ matrix.name }}/slate"
+          lipo -info "${{ matrix.name }}/slate"
+      - name: Open it once
+        run: |
+          export SLATE_DIR="$RUNNER_TEMP/pages" SLATE_LANG=en
+          program="$PWD/${{ matrix.name }}/slate"
+          "$program" --version
+          echo '<!doctype html><title>Try</title><h1 id=x>a</h1><script>x.textContent = "Hello"</script>' > try.html
+          id=$("$program" publish try.html --no-open | head -1 | tr -d '\r' | cut -c5-)
+          "$program" window "$id" > window.log 2>&1 &
+          sleep 25
+          port=$(sed 's/.*"porta":\([0-9]*\).*/\1/' "$SLATE_DIR/.janela.porta")
+          curl -sf "http://127.0.0.1:$port/api/paginas"
+          if [ "$RUNNER_OS" = macOS ]; then
+            screencapture -x screen.png
+          else
+            powershell -Command 'Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $p = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($p).CopyFromScreen(0, 0, 0, 0, $p.Size); $p.Save("screen.png")'
+          fi
+          cat window.log
+          kill %1 || true
+          if [ "$RUNNER_OS" = Windows ]; then
+            taskkill //F //T //IM slate.exe || true
+            sleep 3
+            test ! -e "${{ matrix.name }}/slate.exe.WebView2" # nothing left beside the program
+          fi
+      - run: |
+          cp LICENSE "${{ matrix.name }}/LICENSE.txt"
+          cp fontes/OFL.txt "${{ matrix.name }}/LICENSE-DM-Sans.txt"
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a "${{ matrix.name }}.zip" "${{ matrix.name }}"
+          else
+            tar -czf "${{ matrix.name }}.tar.gz" "${{ matrix.name }}"
+          fi
+      - name: Installer for Windows, installed and removed once
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y | Select-Object -Last 3
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" "/DProgram=$PWD\${{ matrix.name }}\slate.exe" pacotes\windows.iss
+          if ($LASTEXITCODE) { exit 1 }
+          $before = [Environment]::GetEnvironmentVariable('Path', 'User')
+          Start-Process -Wait .\slate-windows-x86_64-experimental-setup.exe '/VERYSILENT /SUPPRESSMSGBOXES'
+          $app = "$env:LOCALAPPDATA\Programs\Slate"
+          & "$app\slate.exe" --version
+          if (-not (Test-Path "$HOME\.claude\skills\slate\SKILL.md")) { throw 'no skill' }
+          if (-not [Environment]::GetEnvironmentVariable('Path', 'User').EndsWith($app)) { throw 'not in the PATH' }
+          Start-Process -Wait "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES'
+          if (Test-Path "$app\slate.exe") { throw 'not removed' }
+          if ("$([Environment]::GetEnvironmentVariable('Path', 'User'))".Trim(';') -ne "$before".Trim(';')) { throw 'the PATH changed' }
+      - name: Installer for macOS, installed once
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p root/usr/local/bin
+          cp "${{ matrix.name }}/slate" root/usr/local/bin/
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          pkgbuild --root root --identifier io.github.duck1201.slate --version "$version" "${{ matrix.name }}.pkg"
+          sudo installer -pkg "${{ matrix.name }}.pkg" -target /
+          /usr/local/bin/slate --version
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: ${{ matrix.name }}
           path: |
-            target/release/slate
-            target/release/slate.exe
-          if-no-files-found: error
+            slate-*.zip
+            slate-*.tar.gz
+            slate-*.exe
+            slate-*.pkg
+            screen.png
+            window.log

@@ -961,6 +961,40 @@ class SaveTest(Base):
             self.assertAlmostEqual(width, 1280 * 0.75, delta=1)
             self.assertAlmostEqual(height, tall * 0.75, delta=2)
 
+    def test_appimage_is_remembered_by_its_own_file(self):
+        """A pasta em que ele se abre some ao fim de cada comando. A variável também pode ser de outro programa."""
+        inside, image = self.tmp / "montado/usr/bin/slate", self.tmp / "Slate.AppImage"
+        inside.parent.mkdir(parents=True)
+        shutil.copy(slate.PROGRAM, inside)
+        entry = self.tmp / "dados/applications/slate.desktop"
+        for folder, wanted in ((self.tmp / "montado", image), (self.tmp / "outro", inside)):
+            env = {"XDG_DATA_HOME": str(self.tmp / "dados"), "HOME": str(self.tmp), "SLATE_DIR": str(self.store.root)}
+            env |= {"APPIMAGE": str(image), "APPDIR": str(folder)}
+            subprocess.run([inside, "instalar"], env={**os.environ, **env}, check=True, capture_output=True)
+            self.assertIn(f'Exec="{wanted}" abrir', entry.read_text("utf-8"))
+
+    def test_appimage_does_not_leak_into_what_it_opens(self):
+        """O navegador e a pasta abrem com as bibliotecas do sistema, e não presos à imagem montada."""
+        inside, log = self.tmp / "montado/usr/bin/slate", self.tmp / "aberto"
+        inside.parent.mkdir(parents=True)
+        shutil.copy(slate.PROGRAM, inside)
+        (self.tmp / "xdg-open").write_text(f'#!/bin/sh\n(pwd; env) > "{log}.novo"; mv "{log}.novo" "{log}"\n', "utf-8")
+        (self.tmp / "xdg-open").chmod(0o755)
+        page = self.store.publish(self.page())[0]
+        ours = {name: "nosso" for name in ("GIO_MODULE_DIR", "GSETTINGS_SCHEMA_DIR", "GTK_PATH")}
+        env = {"APPIMAGE": "/x.AppImage", "APPDIR": str(self.tmp / "montado"), "PATH": f"{self.tmp}:{os.environ['PATH']}"}
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(self.tmp / "montado")
+        with mock.patch.dict(os.environ, {**env, **ours}), mock.patch.object(slate, "PROGRAM", inside):
+            self.store._act(page["id"], "pasta")
+        limit = time.monotonic() + 5
+        while not log.exists() and time.monotonic() < limit:
+            time.sleep(0.05)
+        where, *names = log.read_text("utf-8").splitlines()
+        self.assertEqual(where, "/")
+        self.assertEqual([line for line in names if line.split("=")[0] in {*ours, "APPDIR", "APPIMAGE"}], [])
+
     def test_install_writes_the_menu_entry(self):
         with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(self.tmp / "dados"), "HOME": str(self.tmp)}):
             self.assertEqual(self.cli("instalar")[0], 0)
