@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="/web/css/caixas.css">
 <link rel="stylesheet" href="/web/css/ajuda.css">
 <link rel="stylesheet" href="/web/css/lixeira.css">
+<link rel="stylesheet" href="/web/css/salvar.css">
 <link rel="stylesheet" href="/web/css/estreita.css">
 </head>
 <body class="bare">
@@ -58,6 +59,7 @@
     </div>
   </div>
   <div id="hint" role="status" hidden><span></span><button id="hint-done" class="act main" title="{{Escrever o pedido (Enter)}}" hidden>{{Escrever}}</button><button id="hint-draw" class="act"><svg><use href="#i-draw"/></svg>{{Desenhar}}</button><button id="hint-all" class="act">{{A página toda}}</button></div>
+  <div id="catch" role="status" hidden><span>{{Vá até a tela que falta}}</span><button id="catch-add" class="act main">{{Adicionar}}</button><button id="catch-back" class="act">{{Voltar}}</button></div>
   <div id="toast" role="status" hidden><span id="toast-text"></span><button id="toast-act" class="act"></button></div>
   <div id="tools">
     <button id="asked" class="chip" title="{{Responder à pergunta do Claude}}" hidden>{{1 pergunta}}</button>
@@ -100,6 +102,16 @@
   <div id="trash-none" hidden><svg><use href="#i-trash"/></svg><h3>{{A lixeira está vazia}}</h3><p>{{O que você apagar fica guardado aqui até você apagar de vez}}</p></div>
   <footer id="trash-foot" hidden></footer>
 </dialog>
+<dialog id="save-box" aria-labelledby="save-title">
+  <header><h2 id="save-title">{{Salvar}}</h2><small id="save-sum" role="status"></small><button id="save-close" class="icon" aria-label="{{Fechar}}" title="{{Fechar (Esc)}}"><svg><use href="#i-close"/></svg></button></header>
+  <div id="save-list"></div>
+  <div id="save-whole" hidden><svg><use href="#i-page"/></svg><h3>{{A página inteira, num arquivo só}}</h3><p>{{Com menus, botões e tudo funcionando. Quem receber abre com dois cliques, no navegador, sem internet e sem o Slate}}</p></div>
+  <footer>
+    <div id="save-kind" class="switch" role="group" aria-label="{{Formato}}"><button type="button" value="pdf">PDF</button><button type="button" value="png">{{Imagens}}</button><button type="button" value="html">HTML</button></div>
+    <button type="button" id="save-more" class="act" title="{{Ir até uma tela que não está aqui e voltar com ela}}"><svg><use href="#i-plus"/></svg>{{Adicionar outra tela}}</button>
+    <button type="button" id="save-go" class="act main"></button>
+  </footer>
+</dialog>
 <dialog id="help" aria-labelledby="help-title">
   <header><h2 id="help-title">{{Ajuda}}</h2><button id="help-close" class="icon" aria-label="{{Fechar}}" title="{{Fechar (Esc)}}"><svg><use href="#i-close"/></svg></button></header>
   <h3>{{Pedir mudança}}</h3>
@@ -127,7 +139,7 @@
     <div><dt>{{Esta ajuda}}</dt><dd><kbd>F1</kbd></dd></div>
   </dl>
   <h3 id="language-title">{{Idioma}}</h3>
-  <div id="language" role="group" aria-labelledby="language-title"><button type="button" value="pt">Português</button><button type="button" value="en">English</button></div>
+  <div id="language" class="switch" role="group" aria-labelledby="language-title"><button type="button" value="pt">Português</button><button type="button" value="en">English</button></div>
 </dialog>
 <form id="question" aria-labelledby="question-text" hidden>
   <div class="top">

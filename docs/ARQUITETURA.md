@@ -21,7 +21,7 @@ publicada) fica atrás de um adaptador, e só ele sabe as manhas.
 
 `disk` grava com segurança. `shelf` guarda páginas e versões. `requests`, `notes` e `presence` cuidam do que fica
 pendurado numa página. `questions` guarda a pergunta da
-sessão. `covers` faz as capas da lista e as miniaturas das opções, num processo à parte. `publishing` cria versões. `store` é a fachada que servidor, janela e comandos enxergam.
+sessão. `covers` faz as capas da lista e as miniaturas das opções, num processo à parte. `screens` passa pelos menus da página e desenha cada tela; `book` junta as imagens num PDF e `bundle` faz o HTML de um arquivo só. `publishing` cria versões. `store` é a fachada que servidor, janela e comandos enxergam.
 
 - **Comando novo:** uma linha em `cli::parser` e um caso em `cli::run`.
 - **Ação nova da janela:** um caso em `server::Inside::act`.
@@ -64,6 +64,15 @@ O executável leva dentro a interface, a fonte, os textos e a skill.
 - **Acento enquanto se digita:** o wry desliga a prévia; `linux::attach` liga de novo.
 - **tao e wry, sem Tauri:** o Slate já tem servidor próprio. O resto do Tauri seria peso e mais uma porta para as páginas.
 - **`fsync` antes de trocar arquivo:** queda de energia deixava página vazia.
+- **PDF leve:** sombra borrada vira uma imagem transparente do tamanho da folha, e o navegador trava a cada zoom. Com
+  várias telas, cada folha é uma imagem no dobro do tamanho; com uma só, é o PDF do WebKit sem as sombras, e o texto
+  continua sendo texto.
+- **Achar as telas:** `web/ponte/screens.js` reconhece menus pela marcação, pelo nome da classe ou por ter só um item
+  aceso. O que ele não acha a pessoa acrescenta, navegando até lá.
+- **Retrato:** a tela aberta vai para o arquivo como está porque a página manda o próprio HTML daquele instante, sem os
+  scripts, e ele é desenhado de novo fora da janela.
+- **Imagem que não veio:** toda imagem que o programa desenha passa por `dom.picture`, que tenta de novo. O WebKit guarda
+  a falha, e o ícone quebrado ficaria lá.
 - **PDF:** o WebKit imprime cada pixel com 0,8 ponto, e a impressora em arquivo do GTK só atende em inglês.
 - **Aberta já maximizada**, a janela restaurada cai com o canto no meio da tela. É o GNOME que escolhe o lugar, igual para
   toda janela GTK, e no Wayland o programa não opina.

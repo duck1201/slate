@@ -1,6 +1,6 @@
 //! Imagem pequena de cada página para a lista, e de cada opção para a coluna ao lado: em segundo plano, uma por vez.
 
-use crate::disk::remove;
+use crate::disk::{remove, token};
 use crate::error::Result;
 use crate::export::{Look, draw_apart};
 use crate::shelf::{Page, owner};
@@ -174,9 +174,13 @@ impl Covers {
             return Ok(false);
         }
         let name = job.target.file_name().unwrap_or_default().to_string_lossy();
-        let draft = job.target.with_file_name(format!(".{name}"));
-        remove(&draft);
-        (self.draw)(&self.store, &job.id, &job.what, &draft, job.look)?;
+        // um nome só deste desenho: outra janela pode estar fazendo a mesma imagem
+        let draft = job.target.with_file_name(format!(".{}-{name}", token(4)));
+        let drawn = (self.draw)(&self.store, &job.id, &job.what, &draft, job.look);
+        if let Err(error) = drawn {
+            remove(&draft);
+            return Err(error);
+        }
         fs::rename(draft, &job.target)?;
         // apagada enquanto se desenhava: a imagem não pode ficar para trás
         let current = self.current(&job.id).inspect_err(|_| remove(&job.target))?;
@@ -297,6 +301,22 @@ mod tests {
         fs::remove_dir_all(store.root.join(&page.id)).unwrap();
         covers.forget_old();
         assert!(names(&covers).is_empty());
+    }
+
+    #[test]
+    fn two_windows_drawing_the_same_page_do_not_share_the_draft() {
+        let (_folder, store, page) = shop();
+        let drafts = Arc::new(Mutex::new(BTreeSet::new()));
+        for _ in 0..2 {
+            let known = drafts.clone();
+            let draw = move |_: &Store, _: &str, _: &str, target: &Path, _: Look| {
+                known.lock().unwrap().insert(target.to_owned());
+                Ok(fs::write(target, "png")?)
+            };
+            let covers = Covers::new(store.clone(), Box::new(draw)).unwrap();
+            covers.make(&covers.cover(&page));
+        }
+        assert_eq!(drafts.lock().unwrap().len(), 2);
     }
 
     #[test]

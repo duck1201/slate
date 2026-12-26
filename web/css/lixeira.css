@@ -2,26 +2,6 @@
 #trash-box {
   width: min(560px, calc(100vw - 32px));
 }
-#trash-box[open] {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-#trash-box header {
-  flex: none;
-  justify-content: flex-start;
-  align-items: baseline;
-  gap: 10px;
-}
-#trash-box header .icon {
-  align-self: center;
-  margin-left: auto;
-}
-#trash-sum {
-  font-size: 13px;
-  color: var(--soft);
-  font-variant-numeric: tabular-nums;
-}
 #trash-list {
   flex: 0 1 auto;
   min-height: 0;

@@ -3,12 +3,14 @@
 import gc
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 os.environ.setdefault("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -952,6 +954,129 @@ class ViewerTest(unittest.TestCase):
         self.click("#composer .main")
         self.until("document.getElementById('requests').textContent === '1 pedido aberto'")
         self.assertTrue(self.store.requests(page)[0]["trecho"].startswith("aaa"))
+
+    # um menu de três telas, um aviso que só um botão abre e uma barra de estados
+    SCREENS = """<style>body{margin:0;background:#111}button{display:block;height:30px;width:120px}</style><nav id=menu></nav>
+      <main id=tela></main><button id=avisar aria-pressed=false>Mostrar aviso detalhado do produto que não é tela alguma</button>
+      <div id=estados><button aria-pressed=true>Normal</button><button aria-pressed=false>Sem mouse</button></div><script>
+      let aberta = 'Um', aviso = '', sem = '';
+      const mostra = () => { menu.innerHTML = ['Um', 'Dois', 'Três'].map(n =>
+        '<button class="' + (n === aberta ? 'on' : '') + '">' + n + '</button>').join('');
+        tela.innerHTML = '<h1 style="color:#fff">' + aberta + aviso + sem + '</h1>'; }; mostra();
+      menu.onclick = e => { aberta = e.target.textContent; aviso = ''; mostra(); };
+      avisar.onclick = () => { aviso = ' com aviso'; mostra(); };
+      estados.onclick = e => { sem = e.target.textContent === 'Normal' ? '' : ' sem';
+        for (const b of estados.children) b.ariaPressed = String(b === e.target); mostra(); };
+      addEventListener('message', ({data}) => { if (data.aperta) document.querySelector(data.aperta).click(); });</script>"""
+
+    def open_save(self, page):
+        self.click("#more")
+        self.js(
+            "[...document.querySelectorAll('#menu button')].find(b => b.textContent.startsWith('Salvar')).click(); 1"
+        )
+        self.until("document.getElementById('save-box').open")
+        self.until("!document.getElementById('save-go').disabled && !document.querySelector('#save-list .wait')", 40)
+
+    def shots(self):
+        return self.js(
+            "[...document.querySelectorAll('#save-list li')].map(n => [n.innerText.split('\\n')[0], n.querySelector('input').checked])"
+        )
+
+    def saving_at(self, name):
+        home = self.tmp / name
+        (home / "Downloads").mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"HOME": str(home), "XDG_CONFIG_HOME": str(home)}):
+            self.server.stop()
+            self.server = slate.Server(self.store).start()
+            self.addCleanup(self.server.stop)
+        return home / "Downloads"
+
+    def test_person_picks_the_screens_that_go_to_the_file(self):
+        folder, page = self.saving_at("casa"), self.publish("Produto", self.SCREENS)
+        self.open(page)
+        self.showing(page, 1)
+        self.open_save(page)
+        self.assertEqual(self.shots(), [["Um", True], ["Dois", True], ["Três", True], ["Sem mouse", False]])
+        self.assertEqual(self.text("#save-go"), "Salvar 3 telas")
+        press = "[...document.querySelectorAll('#save-list section:nth-of-type(%d) header button')].at(%d).click(); 1"
+        self.js(press % (1, 1))
+        self.assertTrue(self.js("document.getElementById('save-go').disabled"))
+        self.js(press % (2, 0))
+        self.assertEqual([on for _, on in self.shots()], [False, False, False, True])
+        self.js(press % (1, 0))
+        self.assertEqual(self.text("#save-go"), "Salvar 4 telas")
+        self.click("#save-list li:nth-child(2) .only")
+        self.assertEqual([on for _, on in self.shots()], [False, True, False, False])
+        self.click("#save-list li:nth-child(1) input")
+        self.click("#save-go")
+        self.until("!document.getElementById('save-box').open", 20)
+        self.assertEqual(self.text("#toast-text"), "PDF salvo em Downloads")
+        [saved] = folder.iterdir()
+        pages = subprocess.run(["pdfinfo", saved], capture_output=True, text=True).stdout
+        self.assertRegex(pages, r"Pages: +2\n")
+        self.until_gone(self.store.root / ".telas")
+
+    def until_gone(self, folder):
+        limit = time.monotonic() + 5
+        while any(folder.iterdir()) and time.monotonic() < limit:
+            self.pause(50)
+        self.assertEqual(list(folder.iterdir()), [])
+
+    def test_screen_the_menus_do_not_show_can_be_added(self):
+        page = self.publish("Produto", self.SCREENS)
+        self.open(page)
+        self.showing(page, 1)
+        self.open_save(page)
+        self.click("#save-more")
+        self.assertFalse(self.js("document.getElementById('save-box').open"))
+        self.js("shown('slot').contentWindow.postMessage({aperta: '#avisar'}, '*'); 1")
+        self.pause(100)
+        self.click("#catch-add")
+        self.until("document.querySelectorAll('#save-list li').length === 5")
+        self.assertIn(["Um, outra", True], self.shots())
+        self.assertTrue(self.js("document.getElementById('save-box').open && document.getElementById('catch').hidden"))
+        self.until("!document.querySelector('#save-list .wait')", 20)
+        self.click("#save-close")
+        self.until_gone(self.store.root / ".telas")
+
+    def test_page_without_menu_saves_what_is_on_the_screen(self):
+        folder, page = self.saving_at("casa"), self.publish("Relatório", "<h1>Texto que se procura</h1>")
+        self.open(page)
+        self.showing(page, 1)
+        self.open_save(page)
+        self.assertEqual(self.shots(), [["Relatório", True]])
+        self.click("#save-go")
+        self.until("!document.getElementById('save-box').open", 20)
+        [saved] = folder.iterdir()
+        found = subprocess.run(["pdftotext", saved, "-"], capture_output=True, text=True).stdout
+        self.assertIn("Texto que se procura", found)  # texto de verdade, não uma foto dele
+
+    def test_cover_that_did_not_come_is_asked_again(self):
+        page = self.publish("Loja", "<h1>Capa</h1>")
+        self.server.covers = covers = Covers(self.store)
+        covers.path(page, 1).write_bytes(b"pela metade")
+        self.open(page)
+        self.until("document.querySelector('#list .cover img')")
+        self.pause(300)
+        broken = "[...document.querySelectorAll('#list .cover img')].some(i => i.checkVisibility() && !i.naturalWidth)"
+        self.assertFalse(self.js(broken), "o ícone de imagem quebrada apareceu")
+        covers.make(page, 1)
+        self.until(
+            "document.querySelector('#list .cover img').naturalWidth && !document.querySelector('#list .cover img').hidden"
+        )
+
+    def test_page_goes_whole_in_one_html(self):
+        folder, page = self.saving_at("casa"), self.publish("Produto", self.SCREENS)
+        self.open(page)
+        self.showing(page, 1)
+        self.open_save(page)
+        self.click("#save-kind [value=html]")
+        self.assertEqual(self.text("#save-go"), "Salvar HTML")
+        self.assertFalse(self.js("document.getElementById('save-list').checkVisibility()"))
+        self.click("#save-go")
+        self.until("!document.getElementById('save-box').open", 20)
+        self.assertEqual(self.text("#toast-text"), "HTML salvo em Downloads")
+        self.assertEqual([path.suffix for path in folder.iterdir()], [".html"])
 
     def test_link_out_can_ask_before_opening(self):
         """Windows e Mac não dizem se foi a pessoa que clicou."""

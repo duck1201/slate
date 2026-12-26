@@ -580,6 +580,16 @@ def live(folder):
         desk.js("shortcut('cheia'); document.querySelector('#language [value=pt]').click()")
         time.sleep(1.5)
         ready()
+        # a tela cheia muda enquanto a interface recarrega: ela não pode ficar com o estado de antes
+        same = []
+        for wait in (0, 20, 40, 70, 110, 160):
+            desk.js(f"shortcut('cheia'); setTimeout(() => location.reload(), {wait})")
+            time.sleep(1.2)
+            ready()
+            same.append(
+                desk.js("return document.body.classList.contains('only')") == desk.eval(f"{window}.is_fullscreen()")
+            )
+        good("a interface sabe se está em tela cheia depois de recarregar", all(same))
         # clicar na lista não autoriza a página a salvar nada; a pessoa decide
         desk.js(f"location.hash = '{first}'; shortcut('lista')")
         time.sleep(1.2)

@@ -1,15 +1,17 @@
 //! Página em arquivo. Roda num processo à parte: o desenho precisa de um laço gráfico só dele.
 
-use crate::desktop::{downloads_folder, free_name};
+use crate::bundle::bundle;
 use crate::error::{Error, Result};
-use crate::pages::slugify;
+use crate::pages::collect_files;
+use crate::screens::LIST;
 use crate::store::Store;
 use crate::{assets, texts, tr};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const KINDS: [&str; 2] = ["pdf", "png"];
+pub const KINDS: [&str; 3] = ["pdf", "png", "html"];
 const LIMIT: Duration = Duration::from_secs(60);
 
 /// O que fazer com a página desenhada.
@@ -22,10 +24,14 @@ pub enum Look {
     Cover,
     /// A primeira tela inteira, para comparar as opções.
     Miniature,
+    /// A página inteira no dobro do tamanho, com uma miniatura ao lado.
+    Screen,
+    /// O mesmo para cada tela a que os menus da página levam. O destino é uma pasta.
+    Screens,
 }
 
 impl Look {
-    pub const NAMES: [&str; 4] = ["pdf", "png", "capa", "miniatura"];
+    pub const NAMES: [&str; 6] = ["pdf", "png", "capa", "miniatura", "tela", "telas"];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -33,13 +39,37 @@ impl Look {
             Look::Whole => "png",
             Look::Cover => "capa",
             Look::Miniature => "miniatura",
+            Look::Screen => "tela",
+            Look::Screens => "telas",
         }
     }
     pub fn from_name(name: &str) -> Option<Self> {
-        [Look::Pdf, Look::Whole, Look::Cover, Look::Miniature]
-            .into_iter()
-            .find(|look| look.name() == name)
+        [
+            Look::Pdf,
+            Look::Whole,
+            Look::Cover,
+            Look::Miniature,
+            Look::Screen,
+            Look::Screens,
+        ]
+        .into_iter()
+        .find(|look| look.name() == name)
     }
+}
+
+/// A página inteira, funcionando, num arquivo só.
+pub fn write_html(store: &Store, id: &str, number: u32, target: &Path) -> Result<()> {
+    let (files, _) = collect_files(&store.version_dir(id, Some(number))?)?;
+    Ok(std::fs::write(target, bundle(&files)?)?)
+}
+
+/// O que muda em relação à página como ela abre.
+#[derive(Debug, Default, Clone)]
+pub struct Scene<'a> {
+    /// Largura e altura da tela, em px da página.
+    pub size: Option<(u32, u32)>,
+    /// O HTML de um instante, no lugar do publicado.
+    pub portrait: Option<&'a Path>,
 }
 
 /// Desenha em outro processo e devolve o caminho do arquivo pronto.
@@ -48,26 +78,39 @@ pub fn export_file(
     id: &str,
     number: u32,
     kind: &str,
-    target: Option<&Path>,
+    target: &Path,
 ) -> Result<PathBuf> {
-    let look = Look::from_name(kind).filter(|look| KINDS.contains(&look.name()));
-    let look = look.ok_or_else(|| Error::new(tr!("file_kinds", kinds = KINDS.join(", "))))?;
-    let page = store.get(id)?;
+    if !KINDS.contains(&kind) {
+        return Err(Error::new(tr!("file_kinds", kinds = KINDS.join(", "))));
+    }
     store.version_dir(id, Some(number))?;
-    let target = match target {
-        Some(path) => std::path::absolute(path)?,
-        None => {
-            free_name(downloads_folder().join(format!("{}-v{number}.{kind}", slugify(&page.title))))
-        }
-    };
+    let target = std::path::absolute(target)?;
     if target.exists() {
         return Err(Error::new(tr!("target_exists", path = target.display())));
     }
-    draw_apart(store, id, &number.to_string(), &target, look)?;
+    match Look::from_name(kind) {
+        Some(look) => draw_apart(store, id, &number.to_string(), &target, look)?,
+        None => write_html(store, id, number, &target)?,
+    }
     Ok(target)
 }
 
 pub fn draw_apart(store: &Store, id: &str, what: &str, target: &Path, look: Look) -> Result<()> {
+    draw_scene(store, id, what, target, look, &Scene::default())
+}
+
+pub fn draw_scene(
+    store: &Store,
+    id: &str,
+    what: &str,
+    target: &Path,
+    look: Look,
+    scene: &Scene,
+) -> Result<()> {
+    let done = match look {
+        Look::Screens => target.join(LIST),
+        _ => target.to_owned(),
+    };
     let mut command = match look {
         // a capa não tem pressa; a miniatura a pessoa está esperando na tela
         Look::Cover if cfg!(unix) => {
@@ -81,6 +124,20 @@ pub fn draw_apart(store: &Store, id: &str, what: &str, target: &Path, look: Look
         .args(["desenhar", id, what])
         .arg(target)
         .args(["--feitio", look.name()])
+        .args(
+            scene
+                .portrait
+                .iter()
+                .flat_map(|path| [OsStr::new("--retrato"), path.as_os_str()]),
+        )
+        .args(scene.size.iter().flat_map(|(wide, tall)| {
+            [
+                "--largura".into(),
+                wide.to_string(),
+                "--altura".into(),
+                tall.to_string(),
+            ]
+        }))
         .env("SLATE_DIR", &store.root)
         .env("SLATE_LANG", texts::language())
         .env("LC_ALL", "C.UTF-8") // a impressora "arquivo" do GTK só atende pelo nome em inglês
@@ -108,7 +165,7 @@ pub fn draw_apart(store: &Store, id: &str, what: &str, target: &Path, look: Look
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    if status.success() && target.is_file() {
+    if status.success() && done.is_file() {
         return Ok(());
     }
     crate::disk::remove(target); // o que saiu pela metade não serve

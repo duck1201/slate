@@ -45,3 +45,48 @@ dialog h2 {
   font-size: 17px;
   font-weight: 600;
 }
+/* com o miolo que rola entre o título e o pé */
+:is(#trash-box, #save-box)[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+:is(#trash-box, #save-box) > header {
+  flex: none;
+  justify-content: flex-start;
+  align-items: baseline;
+  gap: 10px;
+}
+:is(#trash-box, #save-box) > header small {
+  font-size: 13px;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+:is(#trash-box, #save-box) > header .icon {
+  align-self: center;
+  margin-left: auto;
+}
+/* uma opção entre poucas */
+.switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--base);
+}
+.switch button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 6px;
+  color: var(--soft);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.switch button:hover {
+  color: var(--ink);
+}
+.switch button[aria-pressed='true'] {
+  background: var(--pick);
+  color: var(--ink);
+}

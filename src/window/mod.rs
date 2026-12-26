@@ -19,6 +19,7 @@ use crate::covers::Covers;
 use crate::desktop::open_with_system;
 use crate::disk::{remove, token};
 use crate::error::{Error, Result};
+use crate::screens::forget_old;
 use crate::server::{Extras, Running, Server, WindowLink};
 use crate::store::Store;
 use crate::{assets, tr};
@@ -94,6 +95,7 @@ pub fn run_window(store: &Store, id: &str, quiet: bool) -> Result<()> {
     let server = serve(store, screen.clone(), &key, messenger.clone())?;
     owner.open_door(server.port, &key)?;
     forget_photos(&store.root.join(".fotos"));
+    forget_old(store);
     let url = format!(
         "{}?janela={key}{}",
         server.url,
@@ -196,6 +198,7 @@ fn serve(store: &Store, screen: Shared, key: &str, messenger: Messenger) -> Resu
             about: Box::new(about),
             send: Box::new(send),
         }),
+        portrait: None,
     };
     Ok(Server::new(store.clone(), 0, extras)?.start())
 }
@@ -294,6 +297,7 @@ impl Slate {
     fn told(&mut self, data: &Value, reply: Sender<Value>) -> bool {
         let text = |name: &str| data[name].as_str().unwrap_or_default().to_owned();
         let mut stay = true;
+        let mut answer = json!({ "ok": true });
         match data["tipo"].as_str().unwrap_or_default() {
             "foto" => {
                 let area: Vec<f64> = data["area"]
@@ -330,10 +334,11 @@ impl Slate {
             "minimizar" => self.window.set_minimized(true),
             "maximizar" => self.window.set_maximized(!self.window.is_maximized()),
             "cheia" => self.toggle_full(),
+            "tela" => answer["cheia"] = json!(self.full),
             "fechar" => stay = false,
             _ => {}
         }
-        let _ = reply.send(json!({ "ok": true }));
+        let _ = reply.send(answer);
         stay
     }
 

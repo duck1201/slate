@@ -1,5 +1,6 @@
 /* avisos: moram na barra; só flutuam na tela cheia e na janela estreita */
 #toast,
+#catch,
 #hint {
   flex: none;
   display: flex;
@@ -13,25 +14,29 @@
     transform 180ms var(--ease),
     display 180ms allow-discrete;
 }
-:is(#toast, #hint)[hidden] {
+:is(#toast, #hint, #catch)[hidden] {
   opacity: 0;
   transform: translateY(-6px);
   pointer-events: none;
 }
 @starting-style {
   #toast,
+  #catch,
   #hint {
     opacity: 0;
     transform: translateY(-8px);
   }
 }
-:is(#toast, #hint) span {
+:is(#toast, #hint, #catch) span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#hint span {
+:is(#hint, #catch) span {
   padding-right: 8px;
+}
+#catch span {
+  padding-left: 12px;
 }
 #hint-draw {
   display: flex;
@@ -41,7 +46,7 @@
 #toast.bad span {
   color: var(--danger);
 }
-body.only :is(#toast, #hint) {
+body.only :is(#toast, #hint, #catch) {
   visibility: visible;
   position: fixed;
   z-index: 4;

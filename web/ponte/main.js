@@ -8,6 +8,7 @@ import './editing.js';
 import './keys.js';
 import './question.js';
 import './downloads.js';
+import './portrait.js';
 
 on('estado?', () => say({ tipo: 'estado', ...scrollState(), campos: fieldState() }));
 on('restaurar', data => {

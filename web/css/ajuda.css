@@ -27,25 +27,7 @@
   color: var(--soft);
 }
 #language {
-  display: inline-flex;
-  gap: 2px;
   margin: 6px 24px 24px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--base);
-}
-#language button {
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 6px;
-  color: var(--soft);
-}
-#language button:hover {
-  color: var(--ink);
-}
-#language button[aria-pressed='true'] {
-  background: var(--pick);
-  color: var(--ink);
 }
 #help kbd {
   display: inline-block;

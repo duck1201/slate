@@ -4,13 +4,13 @@ use crate::covers::Covers;
 use crate::desktop::{open_with_system, save_download};
 use crate::disk::size;
 use crate::error::{Error, Result};
-use crate::export::export_file;
 use crate::pages::unquote;
+use crate::screens::{SIZE, Session, small};
 use crate::store::Store;
 use crate::{assets, texts, tr};
 use serde_json::{Value, json};
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -25,6 +25,7 @@ const IDLE: Duration = Duration::from_secs(120); // conexão parada não prende 
 const MAX_HEAD: usize = 64 * 1024;
 const BRIDGE: &str = "~ponte"; // os módulos que ligam a página à janela, em web/ponte
 pub const CLEAN: &str = "~limpa"; // a página com a fonte e sem a ponte, para virar PDF ou imagem
+pub const PORTRAIT: &str = "~retrato"; // a página como a pessoa a deixou, para o mesmo fim
 const FONT_NAME: &str = "~slate.woff2"; // endereço da fonte dentro da pasta da página, que é só o que ela pode carregar
 const FONT_STYLE: &str = concat!(
     "\n<style>@font-face{font-family:\"DM Sans\";src:url(\"~slate.woff2\") format(\"woff2\");",
@@ -159,6 +160,8 @@ pub struct Extras {
     /// Quem faz as capas da lista, se houver.
     pub covers: Option<Arc<Covers>>,
     pub window: Option<WindowLink>,
+    /// O HTML que responde por `PORTRAIT`.
+    pub portrait: Option<PathBuf>,
 }
 
 struct Inside {
@@ -166,6 +169,8 @@ struct Inside {
     port: u16,
     extras: Extras,
     exported: Mutex<BTreeSet<String>>,
+    /// As escolhas de telas em andamento.
+    sessions: Mutex<BTreeMap<String, Session>>,
     stopping: AtomicBool,
 }
 
@@ -185,6 +190,7 @@ impl Server {
             port,
             extras,
             exported: Mutex::default(),
+            sessions: Mutex::default(),
             stopping: AtomicBool::new(false),
         };
         Ok(Self {
@@ -290,7 +296,10 @@ fn read_request(
     {
         return Err(Reply::refused(400, tr!("bad_length")));
     }
-    let limit = if asked.parts == ["api", "baixar"] {
+    let large = |parts: &[String]| {
+        parts == ["api", "baixar"] || parts.last().is_some_and(|last| last == "retrato")
+    };
+    let limit = if large(&asked.parts) {
         MAX_DOWNLOAD
     } else {
         MAX_BODY
@@ -329,6 +338,15 @@ fn send(stream: &mut TcpStream, reply: &Reply, bare: bool) -> std::io::Result<()
         whole.extend_from_slice(&reply.body);
     }
     stream.write_all(&whole)
+}
+
+/// O tamanho da tela da pessoa, dentro do que dá para desenhar.
+fn size_of(data: &Value) -> Option<(u32, u32)> {
+    let side = |name: &str| {
+        let size = u32::try_from(data[name].as_u64()?).ok()?;
+        (100..=8000).contains(&size).then_some(size)
+    };
+    Some((side("largura")?, side("altura")?))
 }
 
 fn file_inside(folder: &Path, names: &[String]) -> Result<PathBuf> {
@@ -426,6 +444,8 @@ impl Inside {
             ["api", "paginas", id, "memoria"] => {
                 Ok(Reply::json(200, &self.store.notes.memory(id)?))
             }
+            ["api", "telas", place] => Ok(Reply::json(200, &self.session(place)?.state())),
+            ["telas", place, name] => picture(small(&self.session(place)?.picture(name)?)),
             ["api", "lixeira"] => Ok(Reply::json(200, &json!(self.trash()))),
             _ => Err(lost()),
         }
@@ -448,6 +468,12 @@ impl Inside {
             .replace('<', "&lt;");
         html = html.replacen("<html", &format!("<html data-slate='{about}'"), 1);
         Reply::new(html, "text/html; charset=utf-8").with("Content-Security-Policy", SHELL_POLICY)
+    }
+
+    fn session(&self, place: &str) -> Result<Session> {
+        let sessions = self.sessions.lock().expect("telas");
+        let found = sessions.get(place).cloned();
+        found.ok_or_else(|| Error::missing(tr!("nothing_here")))
     }
 
     fn trash(&self) -> Vec<Value> {
@@ -493,7 +519,10 @@ impl Inside {
             Err(_) => self.store.option_dir(id, version)?,
         };
         let name = names.join("/");
-        let (mut body, kind) = if name == FONT_NAME {
+        let portrait = self.extras.portrait.as_ref().filter(|_| name == PORTRAIT);
+        let (mut body, kind) = if let Some(path) = portrait {
+            (std::fs::read(path)?, content_type("index.html"))
+        } else if name == FONT_NAME {
             (assets::FONT.to_vec(), "font/woff2".to_owned())
         } else if names.first().is_some_and(|first| first == BRIDGE) {
             let inner = format!("ponte/{}", names[1..].join("/"));
@@ -685,11 +714,48 @@ impl Inside {
                 open_with_system(&store.version_dir(id, None)?.to_string_lossy());
                 Ok(done)
             }
-            "exportar" => {
-                let path = export_file(store, id, number("numero")?, text("formato")?, None)?;
+            // começa a volta pelas telas; `api/telas` diz como ela vai
+            "telas" => {
+                let (place, session) = Session::new(store, id, number("numero")?)?;
+                let size = size_of(data).unwrap_or(SIZE);
+                self.sessions
+                    .lock()
+                    .expect("telas")
+                    .insert(place.clone(), session.clone());
+                spawn(move || session.tour(size));
+                Ok(json!({ "lugar": place }))
+            }
+            "retrato" => {
+                let size = size_of(data).ok_or_else(malformed)?;
+                let name = self
+                    .session(text("lugar")?)?
+                    .portrait(text("html")?, size)?;
+                Ok(json!({ "arquivo": name }))
+            }
+            "guardar" => {
+                let words = |name: &str| -> Vec<String> {
+                    let items = data[name].as_array().into_iter().flatten();
+                    items
+                        .filter_map(|item| item.as_str().map(str::to_owned))
+                        .collect()
+                };
+                let session = self.session(text("lugar")?)?;
+                let path = session.save(&words("telas"), &words("nomes"), text("formato")?)?;
+                let folder = path
+                    .parent()
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .into_owned();
                 let path = path.to_string_lossy().into_owned();
-                self.exported.lock().expect("salvos").insert(path.clone());
-                Ok(json!({ "arquivo": path }))
+                let mut exported = self.exported.lock().expect("salvos");
+                exported.extend([path.clone(), folder.clone()]);
+                Ok(json!({ "arquivo": path, "pasta": folder }))
+            }
+            "esquecer" => {
+                let place = text("lugar")?;
+                self.session(place)?.forget();
+                self.sessions.lock().expect("telas").remove(place);
+                Ok(done)
             }
             "mostrar" => {
                 let path = text("arquivo")?;

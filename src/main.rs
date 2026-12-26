@@ -5,15 +5,17 @@
 //! | Módulos | O que fazem |
 //! | --- | --- |
 //! | `error`, `texts`, `assets` | O que todos usam |
-//! | `pages` | Lê e confere HTML, sem tocar no acervo |
+//! | `pages`, `book`, `bundle` | Lê e confere HTML; monta o PDF e o HTML de um arquivo só. Sem tocar no acervo |
 //! | `disk`, `shelf` | Gravação segura; páginas e versões |
 //! | `requests`, `notes`, `presence`, `questions` | O que fica pendurado numa página |
 //! | `publishing` | Publicar, restaurar, opções, trocar texto |
 //! | `store` | Fachada: é o que servidor, janela e comandos enxergam |
-//! | `report`, `export`, `covers`, `desktop`, `session` | Tarefas pontuais sobre a fachada |
+//! | `report`, `export`, `screens`, `covers`, `desktop`, `session` | Tarefas pontuais sobre a fachada |
 //! | `server`, `window`, `cli` | As três portas de entrada |
 
 mod assets;
+mod book;
+mod bundle;
 mod cli;
 mod covers;
 mod desktop;
@@ -27,6 +29,7 @@ mod publishing;
 mod questions;
 mod report;
 mod requests;
+mod screens;
 mod server;
 mod session;
 mod shelf;

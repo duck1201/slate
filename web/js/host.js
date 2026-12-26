@@ -16,6 +16,9 @@ class Browser {
   openLink() {}
   drag() {}
   control() {}
+  isFull() {
+    return Promise.resolve(Boolean(document.fullscreenElement));
+  }
   toggleFullscreen() {
     return document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   }
@@ -75,6 +78,9 @@ class SlateWindow {
   }
   control(name) {
     this.#send(name);
+  }
+  async isFull() {
+    return (await this.#send('tela')).cheia;
   }
   toggleFullscreen() {
     this.#send('cheia');

@@ -12,6 +12,19 @@ export function make(tag, props, ...children) {
   node.append(...children);
   return node;
 }
+/* Imagem que o programa acabou de desenhar. Se não vier, tenta de novo; até lá fica escondida, nunca quebrada */
+export function picture(src, arrived) {
+  const image = make('img', { src, alt: '', hidden: true });
+  let tries = 0;
+  image.onload = () => {
+    image.hidden = false;
+    arrived?.(image);
+  };
+  image.onerror = () => {
+    if (tries++ < 5) setTimeout(() => (image.src = src + '?' + tries), 400 * tries);
+  };
+  return image;
+}
 export const plain = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 export const capital = text => text.charAt(0).toUpperCase() + text.slice(1);
 export const shorten = (text, size) => (text.length > size ? text.slice(0, size - 1) + '…' : text);

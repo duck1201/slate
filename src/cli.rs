@@ -4,11 +4,12 @@ use crate::covers::Covers;
 use crate::desktop::{install, install_skill};
 use crate::disk::to_json;
 use crate::error::{Error, Result};
-use crate::export::{Look, export_file};
+use crate::export::{Look, Scene, export_file};
 use crate::pages::project_name;
 use crate::publishing::Details;
 use crate::report::describe_requests;
 use crate::requests::State;
+use crate::screens::Session;
 use crate::server::{Extras, Server};
 use crate::session::wait_requests;
 use crate::shelf::Page;
@@ -118,6 +119,7 @@ fn parser() -> Command {
             id(),
             file("target").help(tr!("help_target")),
             version(),
+            flag("screens", "telas").help(tr!("help_screens")),
         ]),
         command("delete", "apagar", tr!("help_delete")).arg(id()),
         command("recover", "recuperar", tr!("help_recover")).arg(id()),
@@ -148,6 +150,15 @@ fn parser() -> Command {
             Arg::new("what").required(true),
             file("target"),
             looks,
+            Arg::new("retrato")
+                .long("retrato")
+                .value_parser(value_parser!(PathBuf)),
+            Arg::new("largura")
+                .long("largura")
+                .value_parser(value_parser!(u32)),
+            Arg::new("altura")
+                .long("altura")
+                .value_parser(value_parser!(u32)),
         ]),
     ];
     let commands = commands.map(|command| {
@@ -368,7 +379,18 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<()> {
                 .to_lowercase();
             let number =
                 version("version").map_or_else(|| store.get(id).map(|page| page.live), Ok)?;
-            let file = export_file(&store, id, number, &kind, Some(&target))?;
+            if given.get_flag("screens") {
+                let (_, session) = Session::new(&store, id, number)?;
+                let screens = session.save_all(&std::path::absolute(&target)?);
+                session.forget();
+                let screens = screens?;
+                say!("{}", tr!("out_file", path = target.display()));
+                for screen in screens {
+                    say!("  {}", screen.nome);
+                }
+                return Ok(());
+            }
+            let file = export_file(&store, id, number, &kind, &target)?;
             say!("{}", tr!("out_file", path = file.display()));
         }
         "delete" => {
@@ -434,12 +456,18 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<()> {
         "draw" => {
             let look =
                 Look::from_name(text(given, "feitio")).ok_or_else(|| Error::new("feitio"))?;
+            let side = |name| given.get_one::<u32>(name).copied();
+            let scene = Scene {
+                size: side("largura").zip(side("altura")),
+                portrait: given.get_one::<PathBuf>("retrato").map(PathBuf::as_path),
+            };
             draw(
                 &store,
                 id,
                 text(given, "what"),
                 &path(given, "target"),
                 look,
+                &scene,
             )?;
         }
         _ => unreachable!("comando sem ação: {name}"),

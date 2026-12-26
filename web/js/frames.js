@@ -25,7 +25,7 @@ export const onMessage = (type, handler) => handlers.set(type, handler);
 /* uma página nova assumiu a tela principal, ou a opção vista acabou de carregar: quem tinha algo desenhado nela refaz */
 export const onArrival = handler => arrivals.push(handler);
 
-export function askFrame(frame, data, reply) {
+export function askFrame(frame, data, reply, patience = 300) {
   return new Promise(resolve => {
     if (!frame) return resolve(null);
     const done = value => {
@@ -33,7 +33,7 @@ export function askFrame(frame, data, reply) {
       clearTimeout(timer);
       resolve(value);
     };
-    const timer = setTimeout(done, 300, null); // página sem ponte ou travada não segura a troca
+    const timer = setTimeout(done, patience, null); // página sem ponte ou travada não segura a troca
     answers.set(frame, { reply, done });
     tellFrame(frame, data);
   });

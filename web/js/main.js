@@ -15,7 +15,7 @@ import './downloads.js';
 import './asking/composer.js';
 import './asking/text.js';
 import './asking/question.js';
-import './shortcuts.js';
+import { setOnly } from './shortcuts.js';
 import './porta.js';
 import { setSide } from './sidebar.js';
 import { visit, listen } from './updates.js';
@@ -37,4 +37,6 @@ addEventListener('contextmenu', event => {
 
 setSide(!narrow.matches && host.startsWithList);
 document.body.classList.toggle('only', host.startsFull);
+/* pode ter mudado entre o servidor escrever a interface e ela estar pronta para ouvir */
+host.isFull().then(setOnly);
 listen();

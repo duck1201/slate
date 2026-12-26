@@ -1,6 +1,6 @@
 /* A lixeira. O que foi apagado espera aqui até a pessoa recuperar ou apagar de vez. */
 import { t, language } from './textos.js';
-import { $, make, icon, move, closable } from './dom.js';
+import { $, make, icon, picture, move, closable } from './dom.js';
 import { age } from './time.js';
 import { read, act } from './api.js';
 import { toast, guard } from './notices.js';
@@ -67,8 +67,8 @@ const erase = page =>
   });
 
 function cover(page) {
-  const picture = page.capa ? make('img', { src: '/capa/' + page.id + '/' + page.live, alt: '' }) : icon('page');
-  return make('div', { className: 'cover' }, picture);
+  const image = page.capa ? [picture('/capa/' + page.id + '/' + page.live)] : [];
+  return make('div', { className: 'cover' }, icon('page'), ...image);
 }
 function about(page) {
   const when = age(page.deleted || page.updated).long;

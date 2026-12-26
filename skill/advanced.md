@@ -52,6 +52,8 @@ addEventListener('slate', ({ detail: slate }) => {
 | `slate open [ID]` | Opens the window, or changes its page |
 | `slate requests ID` | Shows the open requests without waiting |
 | `slate save ID file.pdf` | PDF on one continuous sheet, or `.png`. With `@page` in the CSS, it comes out in A4 |
+| `slate save ID file.pdf --screens` | Every screen in the menu of the page, one sheet each. With a folder name instead of a `.pdf`, one image each. Use it to check all the screens of a prototype before delivering |
+| `slate save ID file.html` | The whole page, working, in a single file, to send to someone who does not have Slate |
 | `slate done ID N…` | Marks requests already solved, without publishing again |
 | `slate restore ID N` | Creates a new version with the content of vN |
 | `slate delete ID`, `recover ID`, `trash` | Moves to the trash, brings back, lists |

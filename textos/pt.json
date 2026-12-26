@@ -136,8 +136,8 @@
     "help_open": "abre a janela",
     "help_restore": "traz uma versão antiga de volta",
     "help_export": "copia os arquivos para uma pasta nova",
-    "help_save": "gera um .pdf ou .png da página",
-    "help_target": "arquivo terminado em .pdf ou .png",
+    "help_save": "gera um .pdf, .png ou .html da página",
+    "help_target": "arquivo terminado em .pdf, .png ou .html (a página inteira num arquivo só, para enviar)",
     "help_delete": "manda para a lixeira",
     "help_recover": "tira da lixeira",
     "help_wait": "espera a pessoa pedir algo pela janela",
@@ -149,6 +149,8 @@
     "help_window": "roda a janela em primeiro plano",
     "help_notify": "não troca a página de uma janela já aberta",
     "help_covers": "desenha também as imagens pequenas da lista",
-    "unknown_language": "idioma desconhecido"
+    "unknown_language": "idioma desconhecido",
+    "help_screens": "todas as telas do menu da página: uma folha por tela no .pdf, ou uma pasta de imagens",
+    "no_screens": "nenhuma tela escolhida"
   }
 }

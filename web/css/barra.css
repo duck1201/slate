@@ -149,12 +149,13 @@ body.bare #brand span {
 }
 #restore,
 #send,
+#catch-add,
 #hint-done {
   background: var(--ink);
   color: var(--base);
   font-weight: 600;
 }
-:is(#restore, #send, #hint-done):hover {
+:is(#restore, #send, #catch-add, #hint-done):hover {
   background: #fff;
   color: var(--base);
 }

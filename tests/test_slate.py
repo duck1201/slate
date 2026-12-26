@@ -1,3 +1,4 @@
+import base64
 import contextlib
 import http.client
 import io
@@ -18,6 +19,7 @@ from unittest import mock
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import cairo
 import slate
 from slate import WEB, Covers
 
@@ -697,6 +699,129 @@ class SaveTest(Base):
         self.assertGreater(height, 2000)
         self.assertEqual(self.cli("salvar", page["id"], png)[0], 1, "não sobrescreve")
         self.assertEqual(self.cli("salvar", page["id"], self.tmp / "r.doc")[0], 1)
+
+    # um programa de mentira: menu lateral, um botão solto na mesma coluna e uma barra de estados
+    PRODUCT = """<style>body{margin:0;display:flex}aside{width:200px}button{display:block;width:180px;height:40px}
+      .solto{margin-top:200px}main{width:600px;height:500px;box-shadow:0 20px 60px #000c}</style>
+      <aside><nav id=menu></nav><div class=solto><button data-t=Ajuda>Ajuda</button></div></aside><main id=tela></main>
+      <div id=estados><button aria-pressed=true>Normal</button><button aria-pressed=false>Sem mouse</button></div><script>
+      const cores = {Botões: '#a33', DPI: '#3a3', Macros: '#33a', Ajuda: '#aa3'}; let aberta = 'Botões', sem = false;
+      const mostra = () => { menu.innerHTML = ['Botões', 'DPI', 'Macros'].map(n =>
+          '<button data-t="' + n + '" class="' + (n === aberta ? 'on' : '') + '">' + n + '</button>').join('');
+        tela.style.background = sem ? '#777' : cores[aberta]; tela.textContent = aberta; }; mostra();
+      addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+        if (b.dataset.t) aberta = b.dataset.t; else { sem = b.textContent !== 'Normal';
+          for (const o of estados.children) o.ariaPressed = String(o === b); } mostra(); });</script>"""
+
+    def pdf(self, path):
+        info = subprocess.run(["pdfinfo", path], capture_output=True, text=True).stdout
+        return int(info.split("Pages:")[1].split()[0])
+
+    def picture(self, path):
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", self.store._server.port, timeout=9)) as link:
+            link.request("GET", path)
+            return link.getresponse().read()
+
+    def test_every_screen_of_a_product_goes_to_the_file(self):
+        page = self.store.publish(self.page(self.PRODUCT))[0]
+        code, out, _ = self.cli("salvar", page["id"], self.tmp / "tudo.pdf", "--telas")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.pdf(self.tmp / "tudo.pdf"), 4)
+        self.assertEqual(re.findall(r"^  (.+)$", out, re.M), ["Botões", "DPI", "Macros", "Ajuda"])
+        self.assertEqual(self.cli("salvar", page["id"], self.tmp / "imagens", "--telas")[0], 0)
+        names = sorted(path.name for path in (self.tmp / "imagens").iterdir())
+        self.assertEqual(names, ["01 botoes.png", "02 dpi.png", "03 macros.png", "04 ajuda.png"])
+        self.assertEqual(len({path.read_bytes() for path in (self.tmp / "imagens").iterdir()}), 4)
+
+    def test_file_is_light_to_open(self):
+        """Sombra borrada vira uma imagem transparente do tamanho da folha, e o leitor de PDF engasga a cada zoom."""
+        page = self.store.publish(self.page(self.PRODUCT))[0]
+        for name, extra in (("uma.pdf", ()), ("telas.pdf", ("--telas",))):
+            self.assertEqual(self.cli("salvar", page["id"], self.tmp / name, *extra)[0], 0)
+            listed = subprocess.run(["pdfimages", "-list", self.tmp / name], capture_output=True, text=True).stdout
+            self.assertNotIn("smask", listed)
+            self.assertLess((self.tmp / name).stat().st_size, 1_000_000)
+
+    def test_screen_is_saved_as_the_person_left_it(self):
+        page_id = self.store.publish(self.page(self.PRODUCT))[0]["id"]
+        home = self.tmp / "casa"
+        (home / "Downloads").mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"HOME": str(home), "XDG_CONFIG_HOME": str(home)}):
+            place = self.store._act(page_id, "telas", numero=1)["lugar"]
+            size = {"largura": 700, "altura": 500}
+            mark = "<body style='margin:0;background:#123456'><script>document.body.style.background='red'</script>"
+            shot = self.store._act(page_id, "retrato", lugar=place, numero=1, html=mark, **size)["arquivo"]
+            limit, whole = time.monotonic() + 30, {}
+            while not (state := self.store._ask("GET", f"/api/telas/{place}"))["fim"]:
+                self.assertLess(time.monotonic(), limit)
+                # a janela busca a miniatura assim que ela fica pronta: não pode vir pela metade
+                for item in state["telas"]:
+                    if item["pronta"] and item["arquivo"] not in whole:
+                        whole[item["arquivo"]] = self.picture(f"/telas/{place}/{item['arquivo']}")[-8:-4] == b"IEND"
+            self.assertTrue(whole and all(whole.values()), whole)
+            names = [(item["nome"], item["grupo"]) for item in state["telas"]]
+            self.assertEqual(names, [("Botões", 0), ("DPI", 0), ("Macros", 0), ("Ajuda", 0), ("Sem mouse", 1)])
+            chosen = [shot, state["telas"][1]["arquivo"]]
+            saved = self.store._act(page_id, "guardar", lugar=place, telas=chosen, formato="png")["arquivo"]
+            files = sorted(Path(saved).iterdir())
+            self.assertEqual(len(files), 2)
+            image = cairo.ImageSurface.create_from_png(str(files[0]))
+            corner = bytes(image.get_data()[:3])[::-1].hex()
+            self.assertEqual((image.get_width(), image.get_height(), corner), (1400, 1000, "123456"))
+            both = self.store._act(page_id, "guardar", lugar=place, telas=chosen, formato="pdf")["arquivo"]
+            self.assertEqual(self.pdf(both), 2)
+            with self.assertRaises(slate.SlateError):
+                self.store._act(page_id, "guardar", lugar=place, telas=["../../x"], formato="png")
+            self.store._act(page_id, "esquecer", lugar=place)
+            self.assertFalse((self.store.root / ".telas" / place).exists())
+            with self.assertRaises(slate.NotFound):
+                self.store._act(page_id, "guardar", lugar=place, telas=chosen, formato="png")
+
+    def test_html_carries_everything_it_needs(self):
+        site = self.tmp / "site"
+        (site / "estilo/img").mkdir(parents=True)
+        (site / "foto a.png").write_bytes(b"png1")
+        (site / "estilo/img/fundo.png").write_bytes(b"png2")
+        (site / "estilo/base.css").write_text("@import 'outro.css'; body{background:url(img/fundo.png)}", "utf-8")
+        (site / "estilo/outro.css").write_text("p{background:url('../foto a.png')}", "utf-8")
+        (site / "a.js").write_text("import { b } from './b.js'; export const a = b;", "utf-8")
+        (site / "b.js").write_text("import './a.js'; export const b = 1; // volta para a.js", "utf-8")
+        (site / "dados.json").write_text('{"ação": 1}', "utf-8")
+        text = """<!doctype html><title>Ação</title><link rel=stylesheet href=estilo/base.css>
+          <style>body{font-family:"DM Sans"}</style><img src="foto%20a.png"><p>foto a.png fica como está</p>
+          <script type=module>import { a } from './a.js'; fetch('dados.json')</script>"""
+        (site / "index.html").write_text(text, "utf-8")
+        page = self.store.publish(site)[0]
+        target = self.tmp / "cliente.html"
+        self.assertEqual(self.cli("salvar", page["id"], target)[0], 0)
+        raw = target.read_bytes()
+        self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))  # sem servidor para dizer que é UTF-8, quem diz é o arquivo
+
+        def opened(text, seen=""):
+            """O texto com tudo o que foi embutido aberto de novo."""
+            inner = [
+                base64.b64decode(data).decode("utf-8", "replace") for data in re.findall(r"base64,([\w+/=]+)", text)
+            ]
+            return text + "".join(opened(part) for part in inner)
+
+        whole = opened(raw.decode("utf-8-sig"))
+        for content in ("png1", "png2", "export const b = 1", '{"ação": 1}', "wOF2"):
+            self.assertIn(content, whole)
+        self.assertIn("<p>foto a.png fica como está</p>", whole)
+        self.assertEqual(
+            re.findall(r"""(?:src|href)=["']?+(?!data:)[^\s>]+|url\(["']?+(?!data:)|from '\./(?!a)""", whole), []
+        )
+
+    def test_drawing_a_page_leaves_no_file_behind(self):
+        """Quem desenha roda os scripts da página, e um download dela não pode cair na pasta da pessoa."""
+        home = self.tmp / "casa"
+        (home / "Downloads").mkdir(parents=True)
+        body = """<script>const a = document.createElement('a'); a.download = 'surpresa.csv';
+          a.href = URL.createObjectURL(new Blob(['x'])); a.click(); setInterval(() => a.click(), 100)</script>"""
+        page = self.store.publish(self.page(body))[0]
+        with mock.patch.dict(os.environ, {"HOME": str(home), "XDG_CONFIG_HOME": str(home)}):
+            self.assertEqual(self.cli("salvar", page["id"], self.tmp / "p.png")[0], 0)
+        self.assertEqual([path.name for path in home.rglob("*.csv")], [])
 
     def test_install_writes_the_menu_entry(self):
         with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(self.tmp / "dados"), "HOME": str(self.tmp)}):

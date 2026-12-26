@@ -2,11 +2,12 @@
 
 use super::{Message, Messenger};
 use crate::desktop::{downloads_folder, free_name, open_with_system};
-use crate::disk::token;
+use crate::disk::{Disk, remove, token};
 use crate::error::{Error, Result};
-use crate::export::Look;
+use crate::export::{Look, Scene};
 use crate::pages::escape_html;
-use crate::server::{CLEAN, Extras, Server};
+use crate::screens::{LIST, SIZE, Screen, small};
+use crate::server::{CLEAN, Extras, PORTRAIT, Server};
 use crate::store::Store;
 use crate::tr;
 use cairo::{Context, Filter, Format, ImageSurface, Surface};
@@ -17,8 +18,11 @@ use gtk::glib::{self, Propagation, Variant};
 use gtk::prelude::*;
 use gtk::{gdk, gio};
 use javascriptcore::ValueExt;
+use serde_json::json;
 use std::cell::{Cell, RefCell};
-use std::path::Path;
+use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use tao::platform::unix::WindowExtUnix;
@@ -455,29 +459,59 @@ impl Notifier {
 
 // página em arquivo
 
-const WIDTH: i32 = 1280;
 const POINTS: f64 = 0.8; // o WebKit imprime cada pixel da página com 0,8 ponto
 const MAX_POINTS: f64 = 14400.0; // leitores de PDF não passam disso
 const SETTLE: Duration = Duration::from_millis(700); // fontes e animações de entrada assentam
 const COVER: (i32, i32) = (112, 76); // o dobro do tamanho na lista, para telas densas
 const MINIATURE: (i32, i32) = (368, 230);
 const LEAST: usize = 520; // mais perto que isso, a capa vira um borrão de uma palavra
+const SHARP: f64 = 2.0; // tela para guardar: nítida também com zoom
+const WIDEST: f64 = 2800.0; // px: numa janela muito larga, o dobro só pesaria
+const TALLEST: f64 = 16_000.0; // px: acima do dobro disto o cairo não desenha
+const THUMB: (i32, i32) = (440, 310);
+const CHANGE: Duration = Duration::from_millis(600); // a troca de tela de uma página termina
+const LOADING: Duration = Duration::from_millis(400); // o módulo que acha as telas chega
 
 type Finish = Rc<dyn Fn(std::result::Result<(), String>)>;
 
 /// Abre a página fora da tela, com o mesmo desenho da janela, e grava do jeito pedido.
-pub fn draw(store: &Store, id: &str, what: &str, target: &Path, look: Look) -> Result<()> {
+pub fn draw(
+    store: &Store,
+    id: &str,
+    what: &str,
+    target: &Path,
+    look: Look,
+    scene: &Scene,
+) -> Result<()> {
     gtk::init().map_err(|error| Error::new(error.to_string()))?;
-    let server = Server::new(store.clone(), 0, Extras::default())?.start();
+    let extras = Extras {
+        portrait: scene.portrait.map(Path::to_owned),
+        ..Extras::default()
+    };
+    let server = Server::new(store.clone(), 0, extras)?.start();
     if let Some(settings) = gtk::Settings::default() {
         settings.set_gtk_application_prefer_dark_theme(true);
     }
     let window = gtk::OffscreenWindow::new();
-    window.set_default_size(WIDTH, 900);
-    let view = webkit2gtk::WebView::with_context(&WebContext::new_ephemeral());
+    let (wide, tall) = scene.size.unwrap_or(SIZE);
+    let sharp = matches!(look, Look::Screen | Look::Screens);
+    let zoom = if sharp {
+        (WIDEST / f64::from(wide)).clamp(1.0, SHARP)
+    } else {
+        1.0
+    };
+    let zoomed = |size: u32| (f64::from(size) * zoom).round() as i32;
+    window.set_default_size(zoomed(wide), zoomed(tall));
+    let context = WebContext::new_ephemeral();
+    // sem isto o WebKit gravaria na pasta pessoal o que a página baixasse sozinha
+    context.connect_download_started(|_, download| download.cancel());
+    let view = webkit2gtk::WebView::with_context(&context);
     if let Some(settings) = WebViewExt::settings(&view) {
         settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Never);
+        // o retrato já é o resultado dos scripts da página: rodar de novo o desfaria
+        settings.set_enable_javascript_markup(scene.portrait.is_none());
     }
+    view.set_zoom_level(zoom);
     window.add(&view);
     window.show_all();
     let outcome: Rc<RefCell<Option<std::result::Result<(), String>>>> = Rc::default();
@@ -493,13 +527,33 @@ pub fn draw(store: &Store, id: &str, what: &str, target: &Path, look: Look) -> R
         if event == LoadEvent::Finished {
             let (view, target, finish) = (view.clone(), target.clone(), ready.clone());
             glib::timeout_add_local_once(SETTLE, move || match look {
-                Look::Pdf => print(&view, &target, finish),
+                Look::Pdf => with_finder(&view, move |view| print(view, &target, finish)),
+                Look::Screen => with_finder(&view, move |view| {
+                    run(view, "slateFound.settle()", |_, _| {});
+                    let view = view.clone();
+                    glib::timeout_add_local_once(LOADING, move || {
+                        keep_screen(&view, &target, move |saved| finish(saved.map(|_| ())));
+                    });
+                }),
+                Look::Screens => with_finder(&view, move |view| tour(view, &target, finish)),
                 _ => snapshot(&view, &target, look, finish),
             });
         }
     });
-    view.load_uri(&format!("{}a/{id}/{what}/{CLEAN}", server.url));
-    glib::timeout_add_seconds_local_once(45, move || finish(Err(tr!("too_slow"))));
+    let name = if scene.portrait.is_some() {
+        PORTRAIT
+    } else {
+        CLEAN
+    };
+    view.load_uri(&format!("{}a/{id}/{what}/{name}", server.url));
+    glib::timeout_add_seconds_local_once(45, move || {
+        // numa volta comprida, vale o que já saiu
+        finish(if look == Look::Screens {
+            Ok(())
+        } else {
+            Err(tr!("too_slow"))
+        });
+    });
     gtk::main();
     let result = outcome.borrow_mut().take();
     result
@@ -533,7 +587,7 @@ fn snapshot(view: &webkit2gtk::WebView, target: &Path, look: Look, finish: Finis
                         let scale = f64::from(MINIATURE.0) / f64::from(whole.width());
                         shrink(&whole, 0.0, 0.0, scale, MINIATURE).map_err(broken)?
                     }
-                    Look::Whole | Look::Pdf => whole,
+                    Look::Whole | Look::Pdf | Look::Screen | Look::Screens => whole,
                 };
                 save(&small, &target).map_err(|error| error.to_string())
             });
@@ -578,9 +632,160 @@ fn busy_part(
     Ok((start, top.saturating_sub(size * 6 / 100), size))
 }
 
+fn run(
+    view: &webkit2gtk::WebView,
+    code: &str,
+    done: impl FnOnce(&webkit2gtk::WebView, String) + 'static,
+) {
+    let page = view.clone();
+    view.evaluate_javascript(code, None, None, Cancellable::NONE, move |answer| {
+        let text = answer.map(|value| value.to_str().to_string());
+        done(&page, text.unwrap_or_default());
+    });
+}
+
+/// Põe na página o módulo que acha as telas dela e deixa o PDF leve, e segue quando ele já carregou.
+fn with_finder(view: &webkit2gtk::WebView, then: impl FnOnce(&webkit2gtk::WebView) + 'static) {
+    let code = "import('./~ponte/screens.js').then(found => { globalThis.slateFound = found; }); 1";
+    run(view, code, move |view, _| {
+        let view = view.clone();
+        glib::timeout_add_local_once(LOADING, move || then(&view));
+    });
+}
+
+/// Fotografa a página inteira e devolve a marca da imagem, para reconhecer uma igual.
+fn keep_screen(
+    view: &webkit2gtk::WebView,
+    target: &Path,
+    done: impl FnOnce(std::result::Result<u64, String>) + 'static,
+) {
+    let target = target.to_owned();
+    let page = view.clone();
+    run(
+        view,
+        "document.documentElement.scrollHeight",
+        move |_, tall| {
+            let tall = tall.parse::<f64>().unwrap_or_default();
+            if tall * page.zoom_level() > TALLEST {
+                page.set_zoom_level(1.0);
+            }
+            page.snapshot(
+                SnapshotRegion::FullDocument,
+                SnapshotOptions::NONE,
+                Cancellable::NONE,
+                move |shot| {
+                    let kept = shot.map_err(|error| error.to_string()).and_then(|shot| {
+                        let whole =
+                            ImageSurface::try_from(shot).map_err(|_| "snapshot".to_owned())?;
+                        let broken = |error: cairo::Error| error.to_string();
+                        let size = (whole.width(), whole.height());
+                        let mut sheet = shrink(&whole, 0.0, 0.0, 1.0, size).map_err(broken)?;
+                        let scale = f64::from(THUMB.0) / f64::from(size.0.max(1));
+                        let thumb = shrink(&whole, 0.0, 0.0, scale, THUMB).map_err(broken)?;
+                        let told = |error: Error| error.to_string();
+                        save(&sheet, &target).map_err(told)?;
+                        // a miniatura é o sinal de que a tela está pronta: só aparece inteira
+                        let draft = target.with_extension("rascunho");
+                        save(&thumb, &draft).map_err(told)?;
+                        std::fs::rename(&draft, small(&target))
+                            .map_err(|error| error.to_string())?;
+                        let mut mark = DefaultHasher::new();
+                        sheet
+                            .data()
+                            .map_err(|error| error.to_string())?
+                            .hash(&mut mark);
+                        Ok(mark.finish())
+                    });
+                    done(kept);
+                },
+            );
+        },
+    );
+}
+
+/// A volta pelos menus: uma tela de cada vez, na ordem em que aparecem.
+struct Tour {
+    view: webkit2gtk::WebView,
+    folder: PathBuf,
+    screens: RefCell<Vec<Screen>>,
+    seen: RefCell<HashSet<u64>>,
+    finish: Finish,
+}
+
+fn write_list(folder: &Path, screens: &[Screen]) -> Result<()> {
+    Disk::replace(&folder.join(LIST), &json!(screens).to_string(), false)
+}
+
+fn tour(view: &webkit2gtk::WebView, folder: &Path, finish: Finish) {
+    let (page, folder) = (view.clone(), folder.to_owned());
+    run(
+        view,
+        "JSON.stringify(slateFound.screens())",
+        move |_, text| {
+            let mut screens: Vec<Screen> = match serde_json::from_str(&text) {
+                Ok(screens) => screens,
+                Err(error) => return finish(Err(error.to_string())),
+            };
+            for (place, screen) in screens.iter_mut().enumerate() {
+                screen.arquivo = (place + 1).to_string();
+            }
+            if let Err(error) = write_list(&folder, &screens) {
+                return finish(Err(error.to_string()));
+            }
+            let tour = Tour {
+                view: page,
+                folder,
+                screens: RefCell::new(screens),
+                seen: RefCell::default(),
+                finish,
+            };
+            visit(Rc::new(tour), 0);
+        },
+    );
+}
+
+/// `place` é a posição na lista que a página deu; a do programa encolhe quando duas telas saem iguais.
+fn visit(tour: Rc<Tour>, place: usize) {
+    let name = (place + 1).to_string();
+    if !tour
+        .screens
+        .borrow()
+        .iter()
+        .any(|screen| screen.arquivo == name)
+    {
+        return (tour.finish)(Ok(()));
+    }
+    run(
+        &tour.view.clone(),
+        &format!("slateFound.visit({place})"),
+        move |_, _| {
+            glib::timeout_add_local_once(CHANGE, move || {
+                let target = tour.folder.join(format!("{name}.png"));
+                let view = tour.view.clone();
+                keep_screen(&view, &target.clone(), move |kept| {
+                    let fresh = kept.is_ok_and(|mark| tour.seen.borrow_mut().insert(mark));
+                    if !fresh {
+                        remove(&target);
+                        remove(&small(&target));
+                        tour.screens
+                            .borrow_mut()
+                            .retain(|screen| screen.arquivo != name);
+                    }
+                    // regravada também quando nada mudou: é assim que se nota que a pessoa desistiu e a pasta sumiu
+                    let written = write_list(&tour.folder, &tour.screens.borrow());
+                    if let Err(error) = written {
+                        return (tour.finish)(Err(error.to_string()));
+                    }
+                    visit(tour, place + 1);
+                });
+            });
+        },
+    );
+}
+
 /// Folha contínua, para não cortar linha no meio. Página com regra @page foi feita para papel: vai em A4.
 fn print(view: &webkit2gtk::WebView, target: &Path, finish: Finish) {
-    let code = "[Math.ceil(document.documentElement.getBoundingClientRect().height),\
+    let code = "slateFound.lighten(); slateFound.settle(); [Math.ceil(document.documentElement.getBoundingClientRect().height),\
                 /@page/.test(document.documentElement.outerHTML) ? 1 : 0].join()";
     let (page, target) = (view.clone(), target.to_owned());
     view.evaluate_javascript(code, None, None, Cancellable::NONE, move |answer| {
@@ -600,7 +805,7 @@ fn print(view: &webkit2gtk::WebView, target: &Path, finish: Finish) {
             gtk::PaperSize::new_custom(
                 "slate",
                 "slate",
-                f64::from(WIDTH) * POINTS,
+                f64::from(SIZE.0) * POINTS,
                 height,
                 gtk::Unit::Points,
             )

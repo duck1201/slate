@@ -1,6 +1,6 @@
 /* A lista de páginas e a busca. */
 import { t } from './textos.js';
-import { $, make, icon, plain, move, narrow } from './dom.js';
+import { $, make, icon, picture, plain, move, narrow } from './dom.js';
 import { age } from './time.js';
 import { host } from './host.js';
 import { state, seen, current, currentId, pin, onRender } from './state.js';
@@ -17,20 +17,17 @@ let drawn = '',
 
 /* a lista se refaz a cada mudança; a imagem é sempre a mesma, senão piscaria */
 const pictures = new Map();
-function picture(page) {
+function coverOf(page) {
   const src = '/capa/' + page.id + '/' + page.live;
-  let image = pictures.get(page.id);
-  if (image?.getAttribute('src') !== src) {
-    image = make('img', { src, alt: '' });
-    image.onload = () => move(image, { opacity: 0 }, 200, 'ease');
-    pictures.set(page.id, image);
-  }
-  return image;
+  if (pictures.get(page.id)?.src !== src)
+    pictures.set(page.id, { src, image: picture(src, image => move(image, { opacity: 0 }, 200, 'ease')) });
+  return pictures.get(page.id).image;
 }
 /* a cara da página e, no canto, se há sessão esperando por ela */
 function cover(page) {
   const box = make('div', { className: 'cover', title: page.ouvindo ? t('Sessão esperando') : '' });
-  box.append(page.capa ? picture(page) : icon('page'));
+  box.append(icon('page'));
+  if (page.capa) box.append(coverOf(page));
   if (page.ouvindo) box.append(make('i', { className: 'live' }));
   return box;
 }

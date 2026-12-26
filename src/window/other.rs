@@ -3,7 +3,7 @@
 use super::{Message, Messenger};
 use crate::desktop::{downloads_folder, free_name};
 use crate::error::{Error, Result};
-use crate::export::Look;
+use crate::export::{Look, Scene};
 use crate::store::Store;
 use crate::tr;
 use std::path::Path;
@@ -86,6 +86,6 @@ impl Notifier {
     pub fn show(&mut self, _: &str, _: &str, _: &str) {}
 }
 
-pub fn draw(_: &Store, _: &str, _: &str, _: &Path, _: Look) -> Result<()> {
+pub fn draw(_: &Store, _: &str, _: &str, _: &Path, _: Look, _: &Scene) -> Result<()> {
     Err(Error::new(tr!("no_drawing")))
 }

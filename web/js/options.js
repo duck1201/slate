@@ -1,6 +1,6 @@
 /* Opções no lugar da página: uma por vez em tamanho real, e as miniaturas ao lado para trocar e comparar. */
 import { t } from './textos.js';
-import { $, make, move, calm } from './dom.js';
+import { $, make, move, calm, picture } from './dom.js';
 import { act } from './api.js';
 import { toast, guard } from './notices.js';
 import { state, offering, current, pin, render, leave, onRender } from './state.js';
@@ -67,12 +67,12 @@ function drawThumbs({ id, options }) {
     if (mini.firstChild) continue;
     mini.classList.toggle('coming', capa === false); // null: esta não vai ter imagem, e fica a letra
     if (!capa) continue;
-    const image = make('img', { src: '/capa/' + id + '/' + options.token + '/' + key, alt: '' });
-    image.onload = () => {
-      mini.classList.remove('coming');
-      move(image, { opacity: 0 }, 200, 'ease');
-    };
-    mini.append(image);
+    mini.append(
+      picture('/capa/' + id + '/' + options.token + '/' + key, image => {
+        mini.classList.remove('coming');
+        move(image, { opacity: 0 }, 200, 'ease');
+      }),
+    );
   }
 }
 
