@@ -89,6 +89,12 @@ export function visit(place) {
   last = place;
 }
 
+/* nada mais se mexe, fora o que gira para sempre */
+export const still = () =>
+  document
+    .getAnimations()
+    .every(motion => motion.playState !== 'running' || motion.effect.getComputedTiming().endTime === Infinity);
+
 /* devolve ao retrato o que o HTML não guarda */
 export function settle() {
   for (const node of document.querySelectorAll('[data-slate-modal]')) {

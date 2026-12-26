@@ -67,7 +67,8 @@ body.asking #question {
   text-align: left;
   overflow-wrap: anywhere;
 }
-#question-answers button:is(:hover, :focus-visible) {
+#question-answers button:hover,
+.keys #question-answers button:focus-visible {
   background: var(--ink);
   color: var(--base);
   outline: none;

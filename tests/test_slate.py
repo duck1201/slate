@@ -788,9 +788,42 @@ class SaveTest(Base):
             with self.assertRaises(slate.SlateError):
                 self.store._act(page_id, "guardar", lugar=place, telas=["../../x"], formato="png")
             self.store._act(page_id, "esquecer", lugar=place)
-            self.assertFalse((self.store.root / ".telas" / place).exists())
-            with self.assertRaises(slate.NotFound):
+            with self.assertRaises(slate.NotFound):  # o retrato é daquele instante
                 self.store._act(page_id, "guardar", lugar=place, telas=chosen, formato="png")
+
+    def toured(self, page_id, number=1, **size):
+        """Abre a escolha de telas e espera ela terminar: onde ficou, quanto levou."""
+        begin = time.monotonic()
+        place = self.store._act(page_id, "telas", numero=number, **size)["lugar"]
+        while not self.store._ask("GET", f"/api/telas/{place}")["fim"]:
+            self.assertLess(time.monotonic(), begin + 40)
+            time.sleep(0.02)
+        return place, time.monotonic() - begin
+
+    def test_screens_are_drawn_once_while_the_program_is_open(self):
+        kept = self.store.root / ".telas"
+        pages = [self.store.publish(self.page(self.PRODUCT))[0]["id"] for _ in range(5)]
+        place, _ = self.toured(pages[0], largura=1300, altura=900)
+        again, took = self.toured(pages[0], largura=1290, altura=880)  # a janela mudou um pouco de tamanho
+        self.assertEqual((again, took < 0.5), (place, True))
+        self.assertNotEqual(self.toured(pages[0], largura=800, altura=900)[0], place)  # noutra largura, é outra tela
+        self.assertEqual(len(list(kept.iterdir())), 1)
+        self.store.publish(self.page(self.PRODUCT), page_id=pages[0], base=1)
+        newer, _ = self.toured(pages[0], 2)
+        self.assertEqual([path.name for path in kept.iterdir()], [newer])  # a versão nova aposenta a antiga
+        places = [newer, *(self.toured(page)[0] for page in pages[1:])]
+        self.assertEqual({path.name for path in kept.iterdir()}, set(places[1:]))  # só as últimas quatro
+        self.store.delete(pages[4])
+        self.store.erase(pages[4])
+        self.assertFalse((kept / places[4]).exists())  # apagada de vez, some daqui também
+
+    def test_new_choice_stops_the_one_still_being_drawn(self):
+        one, other = (self.store.publish(self.page(self.PRODUCT))[0]["id"] for _ in range(2))
+        first = self.store._act(one, "telas", numero=1)["lugar"]
+        second = self.toured(other)[0]
+        self.assertEqual([path.name for path in (self.store.root / ".telas").iterdir()], [second])
+        with self.assertRaises(slate.NotFound):
+            self.store._ask("GET", f"/api/telas/{first}")
 
     def test_html_carries_everything_it_needs(self):
         site = self.tmp / "site"

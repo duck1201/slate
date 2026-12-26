@@ -206,7 +206,7 @@ body.closed #side {
 }
 /* o botão de ações entra no lugar do sinal, sem empurrar o título */
 #list li:is(:hover, .open) small b,
-#list li:has(button:focus-visible) small b {
+.keys #list li:has(button:focus-visible) small b {
   visibility: hidden;
 }
 #list li:hover a {
@@ -237,7 +237,7 @@ body.closed #side {
   opacity: 0;
 }
 #list li:is(:hover, .open) button,
-#list li button:focus-visible {
+.keys #list li button:focus-visible {
   opacity: 1;
 }
 #list li button:hover {

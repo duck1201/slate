@@ -596,6 +596,41 @@ def live(folder):
         desk.js("shortcut('cheia'); document.querySelector('#language [value=pt]').click()")
         time.sleep(1.5)
         ready()
+        # a marca de foco é de quem usa o teclado: com o mouse, parece um defeito
+        ring = "return [document.activeElement.id, getComputedStyle(document.activeElement).outlineStyle !== 'none']"
+
+        def tap(key):
+            for down in (True, False):
+                desk.input("NotifyKeyboardKeysym", "(ub)", key, down)
+                time.sleep(0.1)
+            time.sleep(0.4)
+
+        if desk.js("return document.body.classList.contains('closed')"):
+            desk.js("shortcut('lista')")
+            time.sleep(0.6)
+        desk.point(
+            *desk.js("const r = document.getElementById('trash').getBoundingClientRect(); return [r.x + 40, r.y + 18]")
+        )
+        desk.click()
+        time.sleep(0.8)
+        good("aberta com o mouse, a lixeira não marca o X", desk.js(ring) == ["trash-close", False])
+        tap(0xFFE1)  # a primeira tecla do teclado virtual se perde
+        tap(0xFF1B)
+        good("fechada com Esc, não marca o botão dela", desk.js(ring) == ["trash", False])
+        desk.click()
+        time.sleep(0.8)
+        good("nem marca o X ao abrir de novo", desk.js(ring) == ["trash-close", False])
+        tap(0xFF1B)
+        tap(0xFF09)
+        good("com Tab, a marca aparece", desk.js(ring)[1] is True)
+        # as telas desenhadas ficam guardadas enquanto o programa está aberto, e só enquanto ele está
+        desk.js(
+            f"await fetch('/api/paginas/{first}/telas', "
+            "{method: 'POST', headers: {'X-Slate': '1'}, body: JSON.stringify({numero: 1})})"
+        )
+        desk.wait(lambda: any((store.root / ".telas").rglob("fim.json")), 20)
+        desk.js("shortcut('lista')")
+        time.sleep(0.6)
         # a tela cheia muda enquanto a interface recarrega: ela não pode ficar com o estado de antes
         same = []
         for wait in (0, 20, 40, 70, 110, 160):
@@ -639,6 +674,7 @@ def live(folder):
         desk.js(twice)
         time.sleep(1)
         leave()
+        good("fechar o programa joga fora as telas guardadas", not (store.root / ".telas").exists())
         good("guarda que estava maximizada", state("maximizada") is True)
         desk.app = spawn(first)
         ready()

@@ -75,7 +75,8 @@ svg {
 :focus {
   outline: none;
 }
-:focus-visible {
+/* o navegador marca também o que o programa focou depois de um clique, e com o mouse isso parece um defeito */
+.keys :focus-visible {
   outline: 2px solid var(--light);
   outline-offset: -2px;
 }

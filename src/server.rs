@@ -5,12 +5,12 @@ use crate::desktop::{open_with_system, save_download};
 use crate::disk::size;
 use crate::error::{Error, Result};
 use crate::pages::unquote;
-use crate::screens::{SIZE, Session, small};
+use crate::screens::{SIZE, Shelved, small};
 use crate::store::Store;
 use crate::{assets, texts, tr};
 use serde_json::{Value, json};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -169,8 +169,7 @@ struct Inside {
     port: u16,
     extras: Extras,
     exported: Mutex<BTreeSet<String>>,
-    /// As escolhas de telas em andamento.
-    sessions: Mutex<BTreeMap<String, Session>>,
+    screens: Shelved,
     stopping: AtomicBool,
 }
 
@@ -190,7 +189,7 @@ impl Server {
             port,
             extras,
             exported: Mutex::default(),
-            sessions: Mutex::default(),
+            screens: Shelved::default(),
             stopping: AtomicBool::new(false),
         };
         Ok(Self {
@@ -444,8 +443,8 @@ impl Inside {
             ["api", "paginas", id, "memoria"] => {
                 Ok(Reply::json(200, &self.store.notes.memory(id)?))
             }
-            ["api", "telas", place] => Ok(Reply::json(200, &self.session(place)?.state())),
-            ["telas", place, name] => picture(small(&self.session(place)?.picture(name)?)),
+            ["api", "telas", place] => Ok(Reply::json(200, &self.screens.find(place)?.state())),
+            ["telas", place, name] => picture(small(&self.screens.find(place)?.picture(name)?)),
             ["api", "lixeira"] => Ok(Reply::json(200, &json!(self.trash()))),
             _ => Err(lost()),
         }
@@ -468,12 +467,6 @@ impl Inside {
             .replace('<', "&lt;");
         html = html.replacen("<html", &format!("<html data-slate='{about}'"), 1);
         Reply::new(html, "text/html; charset=utf-8").with("Content-Security-Policy", SHELL_POLICY)
-    }
-
-    fn session(&self, place: &str) -> Result<Session> {
-        let sessions = self.sessions.lock().expect("telas");
-        let found = sessions.get(place).cloned();
-        found.ok_or_else(|| Error::missing(tr!("nothing_here")))
     }
 
     fn trash(&self) -> Vec<Value> {
@@ -707,28 +700,34 @@ impl Inside {
             "devolver" => store.requests.reclaim(id, number("numero")?).map(|()| done),
             "memoria" => store.notes.remember(id, data).map(|()| done),
             "rascunhos" => store.notes.keep_drafts(id, data).map(|()| done),
-            "apagar" => store.delete(id).map(|()| done),
+            "apagar" => {
+                self.screens.forget(id);
+                store.delete(id).map(|()| done)
+            }
             "recuperar" => store.recover(id).map(|()| done),
-            "eliminar" => store.erase(id).map(|()| done),
+            "eliminar" => {
+                self.screens.forget(id);
+                store.erase(id).map(|()| done)
+            }
             "pasta" => {
                 open_with_system(&store.version_dir(id, None)?.to_string_lossy());
                 Ok(done)
             }
             // começa a volta pelas telas; `api/telas` diz como ela vai
             "telas" => {
-                let (place, session) = Session::new(store, id, number("numero")?)?;
                 let size = size_of(data).unwrap_or(SIZE);
-                self.sessions
-                    .lock()
-                    .expect("telas")
-                    .insert(place.clone(), session.clone());
-                spawn(move || session.tour(size, false));
+                let (place, session, fresh) =
+                    self.screens.open(store, id, number("numero")?, size)?;
+                if fresh {
+                    spawn(move || session.tour(size, false));
+                }
                 Ok(json!({ "lugar": place }))
             }
             "retrato" => {
                 let size = size_of(data).ok_or_else(malformed)?;
                 let name = self
-                    .session(text("lugar")?)?
+                    .screens
+                    .find(text("lugar")?)?
                     .portrait(text("html")?, size)?;
                 Ok(json!({ "arquivo": name }))
             }
@@ -739,7 +738,7 @@ impl Inside {
                         .filter_map(|item| item.as_str().map(str::to_owned))
                         .collect()
                 };
-                let session = self.session(text("lugar")?)?;
+                let session = self.screens.find(text("lugar")?)?;
                 let path = session.save(&words("telas"), &words("nomes"), text("formato")?)?;
                 let folder = path
                     .parent()
@@ -752,9 +751,7 @@ impl Inside {
                 Ok(json!({ "arquivo": path, "pasta": folder }))
             }
             "esquecer" => {
-                let place = text("lugar")?;
-                self.session(place)?.forget();
-                self.sessions.lock().expect("telas").remove(place);
+                self.screens.find(text("lugar")?)?.drop_portraits();
                 Ok(done)
             }
             "mostrar" => {

@@ -71,6 +71,11 @@ O executável leva dentro a interface, a fonte, os textos e a skill.
 - **PDF leve:** sombra borrada vira uma imagem transparente do tamanho da folha, e o navegador trava a cada zoom. Com
   várias telas, cada folha é uma imagem no dobro do tamanho; com uma só, é o PDF do WebKit sem as sombras, e o texto
   continua sendo texto.
+- **Telas guardadas:** a volta pelos menus fica em `.telas` enquanto o programa está aberto (`screens::Shelved`): só as quatro
+  últimas páginas, até 60 MB, uma volta por vez. Versão nova, página apagada ou programa fechado jogam fora. O retrato da
+  tela aberta nunca é guardado.
+- **Marca de foco:** o WebKit marca também o que o programa focou depois de um clique. Só vale com `.keys`, que o Tab e as
+  setas ligam e o mouse desliga.
 - **Achar as telas:** `web/ponte/screens.js` reconhece menus pela marcação, pelo nome da classe ou por ter só um item
   aceso. O que ele não acha a pessoa acrescenta, navegando até lá.
 - **Retrato:** a tela aberta vai para o arquivo como está porque a página manda o próprio HTML daquele instante, sem os

@@ -114,10 +114,11 @@ pub fn draw_scene(
         _ => target.to_owned(),
     };
     let mut command = match look {
-        // a capa não tem pressa; a miniatura a pessoa está esperando na tela
-        Look::Cover if cfg!(unix) => {
+        // a capa não tem pressa, e a volta pelas telas não pode engasgar a janela. A miniatura a pessoa está esperando
+        Look::Cover | Look::Screens if cfg!(unix) => {
             let mut slow = Command::new("nice");
-            slow.args(["-n", "15"]).arg(assets::program());
+            slow.args(["-n", if look == Look::Cover { "15" } else { "10" }])
+                .arg(assets::program());
             slow
         }
         _ => Command::new(assets::program()),

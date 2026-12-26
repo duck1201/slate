@@ -127,7 +127,9 @@ pub fn run_window(store: &Store, id: &str, quiet: bool) -> Result<()> {
     });
     slate.state.save(store);
     let reopen = slate.reopen.take();
-    drop((slate, server, owner));
+    drop((slate, server));
+    forget_old(store); // antes de largar a vez: a próxima janela já pode estar desenhando
+    drop(owner);
     match reopen {
         Some(id) => Err(crate::session::start_again(["janela".into(), id.into()])),
         None => Ok(()),

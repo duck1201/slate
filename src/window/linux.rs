@@ -24,6 +24,7 @@ use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::thread::{JoinHandle, spawn};
 use std::time::{Duration, Instant};
 use tao::platform::unix::WindowExtUnix;
 use tao::window::Window;
@@ -296,12 +297,13 @@ fn shrink(
     top: f64,
     scale: f64,
     size: (i32, i32),
+    filter: Filter,
 ) -> std::result::Result<ImageSurface, cairo::Error> {
     let small = ImageSurface::create(Format::Rgb24, size.0.max(1), size.1.max(1))?;
     let brush = Context::new(&small)?;
     brush.scale(scale, scale);
     brush.set_source_surface(whole, -left, -top)?;
-    brush.source().set_filter(Filter::Best);
+    brush.source().set_filter(filter);
     brush.paint()?;
     drop(brush);
     Ok(small)
@@ -342,7 +344,7 @@ pub fn photograph(
                         (height * scale).round() as i32,
                     );
                     save(
-                        &shrink(&whole, left, top, scale, size).map_err(broken)?,
+                        &shrink(&whole, left, top, scale, size, Filter::Best).map_err(broken)?,
                         &folder.join(format!("{name}.png")),
                     )
                 });
@@ -469,8 +471,10 @@ const SHARP: f64 = 2.0; // tela para guardar: nítida também com zoom
 const WIDEST: f64 = 2800.0; // px: numa janela muito larga, o dobro só pesaria
 const TALLEST: f64 = 16_000.0; // px: acima do dobro disto o cairo não desenha
 const THUMB: (i32, i32) = (440, 310);
-const CHANGE: Duration = Duration::from_millis(600); // a troca de tela de uma página termina
-const LOADING: Duration = Duration::from_millis(400); // o módulo que acha as telas chega
+const LEAST_CHANGE: Duration = Duration::from_millis(250);
+const MOST_CHANGE: Duration = Duration::from_millis(1200); // há animação que não acaba
+const LOOK: Duration = Duration::from_millis(40);
+const LOADING: Duration = Duration::from_secs(3); // o módulo que acha as telas costuma chegar em 20 ms
 
 type Finish = Rc<dyn Fn(std::result::Result<(), String>)>;
 
@@ -524,20 +528,35 @@ pub fn draw(
     };
     let (ready, target) = (finish.clone(), target.to_owned());
     view.connect_load_changed(move |view, event| {
-        if event == LoadEvent::Finished {
-            let (view, target, finish) = (view.clone(), target.clone(), ready.clone());
-            glib::timeout_add_local_once(SETTLE, move || match look {
-                Look::Pdf => with_finder(&view, move |view| print(view, &target, finish)),
-                Look::Screen => with_finder(&view, move |view| {
-                    run(view, "slateFound.settle()", |_, _| {});
-                    let view = view.clone();
-                    glib::timeout_add_local_once(LOADING, move || {
-                        keep_screen(&view, &target, move |saved| finish(saved.map(|_| ())));
+        if event != LoadEvent::Finished {
+            return;
+        }
+        let (view, target, finish) = (view.clone(), target.clone(), ready.clone());
+        match look {
+            Look::Screen => with_finder(&view, move |view| {
+                run(view, "slateFound.settle()", |_, _| {});
+                settled(view, Instant::now(), move |view| {
+                    keep_screen(view, &target, move |kept| {
+                        let stopped = |_| Err("snapshot".to_owned());
+                        finish(kept.and_then(|(_, saving)| saving.join().unwrap_or_else(stopped)));
                     });
-                }),
-                Look::Screens => with_finder(&view, move |view| tour(view, &target, finish)),
-                _ => snapshot(&view, &target, look, finish),
-            });
+                });
+            }),
+            Look::Screens => with_finder(&view, move |view| {
+                settled(view, Instant::now(), move |view| {
+                    tour(view, &target, finish)
+                });
+            }),
+            Look::Pdf => {
+                glib::timeout_add_local_once(SETTLE, move || {
+                    with_finder(&view, move |view| print(view, &target, finish));
+                });
+            }
+            _ => {
+                glib::timeout_add_local_once(SETTLE, move || {
+                    snapshot(&view, &target, look, finish)
+                });
+            }
         }
     });
     let name = if scene.portrait.is_some() {
@@ -581,11 +600,12 @@ fn snapshot(view: &webkit2gtk::WebView, target: &Path, look: Look, finish: Finis
                         let (left, top, wide) =
                             busy_part(&mut whole).map_err(|error| error.to_string())?;
                         let scale = f64::from(COVER.0) / wide as f64;
-                        shrink(&whole, left as f64, top as f64, scale, COVER).map_err(broken)?
+                        shrink(&whole, left as f64, top as f64, scale, COVER, Filter::Best)
+                            .map_err(broken)?
                     }
                     Look::Miniature => {
                         let scale = f64::from(MINIATURE.0) / f64::from(whole.width());
-                        shrink(&whole, 0.0, 0.0, scale, MINIATURE).map_err(broken)?
+                        shrink(&whole, 0.0, 0.0, scale, MINIATURE, Filter::Best).map_err(broken)?
                     }
                     Look::Whole | Look::Pdf | Look::Screen | Look::Screens => whole,
                 };
@@ -644,20 +664,41 @@ fn run(
     });
 }
 
-/// Põe na página o módulo que acha as telas dela e deixa o PDF leve, e segue quando ele já carregou.
+/// Põe na página o módulo que acha as telas dela e deixa o PDF leve, e segue quando ele e as fontes carregaram.
 fn with_finder(view: &webkit2gtk::WebView, then: impl FnOnce(&webkit2gtk::WebView) + 'static) {
-    let code = "import('./~ponte/screens.js').then(found => { globalThis.slateFound = found; }); 1";
+    let code = "Promise.all([import('./~ponte/screens.js'), document.fonts.ready])
+        .then(([found]) => { globalThis.slateFound = found; }); 1";
     run(view, code, move |view, _| {
-        let view = view.clone();
-        glib::timeout_add_local_once(LOADING, move || then(&view));
+        loaded(view, Instant::now(), then)
     });
 }
 
-/// Fotografa a página inteira e devolve a marca da imagem, para reconhecer uma igual.
+fn loaded(
+    view: &webkit2gtk::WebView,
+    since: Instant,
+    then: impl FnOnce(&webkit2gtk::WebView) + 'static,
+) {
+    run(
+        view,
+        "String(Boolean(globalThis.slateFound))",
+        move |view, there| {
+            if there == "true" || since.elapsed() > LOADING {
+                return then(view);
+            }
+            let view = view.clone();
+            glib::timeout_add_local_once(LOOK, move || loaded(&view, since, then));
+        },
+    );
+}
+
+/// A imagem que outra linha de execução está comprimindo.
+type Saving = JoinHandle<std::result::Result<(), String>>;
+
+/// Fotografa a página inteira. Devolve a marca da imagem, para reconhecer uma igual, e quem a está gravando.
 fn keep_screen(
     view: &webkit2gtk::WebView,
     target: &Path,
-    done: impl FnOnce(std::result::Result<u64, String>) + 'static,
+    done: impl FnOnce(std::result::Result<(u64, Saving), String>) + 'static,
 ) {
     let target = target.to_owned();
     let page = view.clone();
@@ -675,26 +716,18 @@ fn keep_screen(
                 Cancellable::NONE,
                 move |shot| {
                     let kept = shot.map_err(|error| error.to_string()).and_then(|shot| {
-                        let whole =
+                        let mut whole =
                             ImageSurface::try_from(shot).map_err(|_| "snapshot".to_owned())?;
-                        let broken = |error: cairo::Error| error.to_string();
-                        let size = (whole.width(), whole.height());
-                        let mut sheet = shrink(&whole, 0.0, 0.0, 1.0, size).map_err(broken)?;
-                        let scale = f64::from(THUMB.0) / f64::from(size.0.max(1));
-                        let thumb = shrink(&whole, 0.0, 0.0, scale, THUMB).map_err(broken)?;
-                        let told = |error: Error| error.to_string();
-                        save(&sheet, &target).map_err(told)?;
-                        // a miniatura é o sinal de que a tela está pronta: só aparece inteira
-                        let draft = target.with_extension("rascunho");
-                        save(&thumb, &draft).map_err(told)?;
-                        std::fs::rename(&draft, small(&target))
-                            .map_err(|error| error.to_string())?;
+                        let (wide, tall, stride) = (whole.width(), whole.height(), whole.stride());
+                        whole.flush();
+                        let data = whole.data().map_err(|error| error.to_string())?.to_vec();
                         let mut mark = DefaultHasher::new();
-                        sheet
-                            .data()
-                            .map_err(|error| error.to_string())?
-                            .hash(&mut mark);
-                        Ok(mark.finish())
+                        data.hash(&mut mark);
+                        let saving = spawn(move || {
+                            save_screen(data, (wide, tall), stride, &target)
+                                .map_err(|error| error.to_string())
+                        });
+                        Ok((mark.finish(), saving))
                     });
                     done(kept);
                 },
@@ -703,13 +736,36 @@ fn keep_screen(
     );
 }
 
+/// A miniatura é o sinal de que a tela está pronta: vem por último, e só aparece inteira.
+fn save_screen(data: Vec<u8>, size: (i32, i32), stride: i32, target: &Path) -> Result<()> {
+    let broken = |error: cairo::Error| Error::new(error.to_string());
+    let sheet = ImageSurface::create_for_data(data, Format::Rgb24, size.0, size.1, stride)
+        .map_err(broken)?;
+    save(&sheet, target)?;
+    let scale = f64::from(THUMB.0) / f64::from(size.0.max(1));
+    let thumb = shrink(&sheet, 0.0, 0.0, scale, THUMB, Filter::Good).map_err(broken)?;
+    let draft = target.with_extension("rascunho");
+    save(&thumb, &draft)?;
+    Ok(std::fs::rename(&draft, small(target))?)
+}
+
 /// A volta pelos menus: uma tela de cada vez, na ordem em que aparecem.
 struct Tour {
     view: webkit2gtk::WebView,
     folder: PathBuf,
     screens: RefCell<Vec<Screen>>,
     seen: RefCell<HashSet<u64>>,
+    saving: RefCell<Vec<Saving>>,
     finish: Finish,
+}
+
+impl Tour {
+    fn end(&self, result: std::result::Result<(), String>) {
+        for saving in self.saving.take() {
+            let _ = saving.join(); // a que falhou fica sem miniatura, e some da lista
+        }
+        (self.finish)(result);
+    }
 }
 
 fn write_list(folder: &Path, screens: &[Screen]) -> Result<()> {
@@ -737,6 +793,7 @@ fn tour(view: &webkit2gtk::WebView, folder: &Path, finish: Finish) {
                 folder,
                 screens: RefCell::new(screens),
                 seen: RefCell::default(),
+                saving: RefCell::default(),
                 finish,
             };
             visit(Rc::new(tour), 0);
@@ -753,20 +810,29 @@ fn visit(tour: Rc<Tour>, place: usize) {
         .iter()
         .any(|screen| screen.arquivo == name)
     {
-        return (tour.finish)(Ok(()));
+        return tour.end(Ok(()));
     }
     run(
         &tour.view.clone(),
         &format!("slateFound.visit({place})"),
-        move |_, _| {
-            glib::timeout_add_local_once(CHANGE, move || {
+        move |view, _| {
+            settled(view, Instant::now(), move |view| {
                 let target = tour.folder.join(format!("{name}.png"));
-                let view = tour.view.clone();
-                keep_screen(&view, &target.clone(), move |kept| {
-                    let fresh = kept.is_ok_and(|mark| tour.seen.borrow_mut().insert(mark));
+                keep_screen(view, &target.clone(), move |kept| {
+                    let fresh = match kept {
+                        Ok((mark, saving)) if tour.seen.borrow_mut().insert(mark) => {
+                            tour.saving.borrow_mut().push(saving);
+                            true
+                        }
+                        Ok((_, saving)) => {
+                            let _ = saving.join();
+                            remove(&target);
+                            remove(&small(&target));
+                            false
+                        }
+                        Err(_) => false,
+                    };
                     if !fresh {
-                        remove(&target);
-                        remove(&small(&target));
                         tour.screens
                             .borrow_mut()
                             .retain(|screen| screen.arquivo != name);
@@ -774,13 +840,32 @@ fn visit(tour: Rc<Tour>, place: usize) {
                     // regravada também quando nada mudou: é assim que se nota que a pessoa desistiu e a pasta sumiu
                     let written = write_list(&tour.folder, &tour.screens.borrow());
                     if let Err(error) = written {
-                        return (tour.finish)(Err(error.to_string()));
+                        return tour.end(Err(error.to_string()));
                     }
                     visit(tour, place + 1);
                 });
             });
         },
     );
+}
+
+/// Espera a troca de tela assentar: um mínimo, para o que a página faz com relógio, e o fim das animações dela.
+fn settled(
+    view: &webkit2gtk::WebView,
+    since: Instant,
+    then: impl FnOnce(&webkit2gtk::WebView) + 'static,
+) {
+    let view = view.clone();
+    let wait = LEAST_CHANGE.saturating_sub(since.elapsed()).max(LOOK);
+    glib::timeout_add_local_once(wait, move || {
+        run(&view, "String(slateFound.still())", move |view, still| {
+            if still == "true" || since.elapsed() > MOST_CHANGE {
+                then(view);
+            } else {
+                settled(view, since, then);
+            }
+        });
+    });
 }
 
 /// Folha contínua, para não cortar linha no meio. Página com regra @page foi feita para papel: vai em A4.

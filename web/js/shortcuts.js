@@ -66,6 +66,12 @@ addEventListener('keydown', event => {
   event.preventDefault();
   shortcut(name);
 });
+/* quem anda pelo teclado precisa ver onde está; quem usa o mouse, não */
+const WALKS = /^(Tab|Arrow|Home|End|Page)/;
+const walking = on => document.documentElement.classList.toggle('keys', on);
+addEventListener('keydown', event => !event.ctrlKey && WALKS.test(event.key) && walking(true), true);
+addEventListener('pointerdown', () => walking(false), true);
+
 document.addEventListener('fullscreenchange', () => setOnly(Boolean(document.fullscreenElement)));
 for (const button of $('language').children) button.setAttribute('aria-pressed', String(button.value === language));
 $('language').onclick = guard(async event => {

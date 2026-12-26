@@ -69,54 +69,57 @@ function markOnly(item) {
   mark([item], true);
 }
 
-function section(title, items) {
+/* a seção também nasce uma vez: só o que mudou volta para a tela, senão cada miniatura que chega refaria todas */
+function section(title) {
   const all = (label, on) =>
-    make(
-      'button',
-      {
-        className: 'act',
-        type: 'button',
-        disabled: items.every(item => isOn(item) === on),
-        onclick: () => mark(items, on),
-      },
-      label,
-    );
-  return make(
-    'section',
-    {},
-    make('header', {}, make('h3', {}, title), all(t('Todas'), true), all(t('Nenhuma'), false)),
-    make('ul', {}, ...items.map(card)),
-  );
+    make('button', { className: 'act', type: 'button', onclick: () => mark(part.items, on) }, label);
+  const part = { items: [], order: '', buttons: [all(t('Todas'), true), all(t('Nenhuma'), false)], list: make('ul') };
+  part.node = make('section', {}, make('header', {}, make('h3', {}, title), ...part.buttons), part.list);
+  return part;
+}
+function fill(part, items) {
+  const order = items.map(item => item.chave).join(' ');
+  part.items = items;
+  part.node.hidden = !items.length;
+  part.buttons.forEach((button, off) => (button.disabled = items.every(item => isOn(item) === !off)));
+  if (order !== part.order) {
+    const known = new Set(part.list.children),
+      first = !part.order;
+    part.order = order;
+    part.list.replaceChildren(...items.map(card));
+    if (!first)
+      for (const node of part.list.children)
+        if (!known.has(node)) move(node, { opacity: 0, transform: 'translateY(6px)' }, 180);
+  }
+  for (const item of items) dress(card(item), item);
+}
+
+function progress(items, count) {
+  if (job.fim) return t('{n} de {all} telas', { n: count, all: items.length });
+  if (!job.achadas.length) return t('Procurando as telas da página…');
+  return t('Preparando {n} de {all} telas…', { n: items.filter(item => item.pronta).length, all: items.length });
 }
 
 function draw() {
   if (!job) return;
   const items = screens(),
-    count = chosen().length,
-    focus = document.activeElement;
-  const states = items.filter(item => item.grupo > 0),
-    main = items.filter(item => item.grupo <= 0);
-  const before = new Set($('save-list').querySelectorAll('li'));
-  $('save-list').replaceChildren(
-    section(t('Telas'), main),
-    ...(states.length ? [section(t('Outros estados'), states)] : []),
+    count = chosen().length;
+  fill(
+    job.partes[0],
+    items.filter(item => item.grupo <= 0),
   );
-  for (const item of items) dress(card(item), item);
-  if (before.size)
-    for (const node of $('save-list').querySelectorAll('li'))
-      if (!before.has(node)) move(node, { opacity: 0, transform: 'translateY(6px)' }, 180);
-  if (focus?.isConnected && box.contains(focus)) focus.focus({ preventScroll: true });
+  fill(
+    job.partes[1],
+    items.filter(item => item.grupo > 0),
+  );
   const whole = job.formato === 'html'; // vai a página, não as telas dela
   $('save-list').hidden = whole;
   $('save-whole').hidden = !whole;
   $('save-more').hidden = whole || job.page.id !== currentId();
-  $('save-sum').textContent = whole
-    ? ''
-    : job.fim
-      ? t('{n} de {all} telas', { n: count, all: items.length })
-      : t('Procurando as telas da página…');
+  $('save-sum').textContent = whole ? '' : progress(items, count);
   const go = $('save-go');
-  go.disabled = job.salvando || (!whole && !(count && chosen().every(item => item.pronta)));
+  const known = job.fim || job.achadas.length > 0; // antes disso, a tela aberta pareceria ser a única
+  go.disabled = job.salvando || (!whole && !(known && count && chosen().every(item => item.pronta)));
   go.textContent = job.salvando
     ? t('Salvando…')
     : whole
@@ -149,15 +152,19 @@ async function addPortrait(shot, nome) {
 }
 
 async function follow(mine) {
+  let last = '';
   while (job === mine && !mine.fim) {
-    await new Promise(resolve => setTimeout(resolve, 250));
-    if (job !== mine) return;
     const { telas, fim, erro } = await read('telas/' + mine.lugar);
     if (job !== mine) return;
-    mine.achadas = telas.map(item => ({ ...item, chave: item.arquivo }));
-    mine.fim = fim;
     if (erro && !telas.length && !mine.retratos.length) throw new Error(erro);
-    draw();
+    const now = JSON.stringify([telas, fim]);
+    if (now !== last) {
+      last = now;
+      mine.achadas = telas.map(item => ({ ...item, chave: item.arquivo }));
+      mine.fim = fim;
+      draw();
+    }
+    if (!fim) await new Promise(resolve => setTimeout(resolve, 200));
   }
 }
 const orClose = work => async () => {
@@ -176,8 +183,12 @@ export const saveAs = page =>
       size = shot && { largura: shot.largura, altura: shot.altura };
     const { lugar } = await act(page.id, 'telas', { numero, ...size });
     job = { page, numero, lugar, formato: 'pdf', achadas: [], retratos: [], fim: false };
-    Object.assign(job, { marcas: new Map(), cartoes: new Map() });
-    $('save-list').replaceChildren();
+    Object.assign(job, {
+      marcas: new Map(),
+      cartoes: new Map(),
+      partes: [section(t('Telas')), section(t('Outros estados'))],
+    });
+    $('save-list').replaceChildren(...job.partes.map(part => part.node));
     draw();
     box.showModal();
     $('save-go').focus();
@@ -190,7 +201,7 @@ export const saveAs = page =>
 
 function forget() {
   if (!job) return;
-  act(job.page.id, 'esquecer', { lugar: job.lugar }).catch(() => {}); // a pasta também some ao abrir a janela
+  act(job.page.id, 'esquecer', { lugar: job.lugar }).catch(() => {}); // só o retrato: o resto serve para a próxima vez
   job = null;
 }
 box.addEventListener('close', () => {

@@ -3,10 +3,13 @@
 //! Cada escolha é uma pasta em `.telas`: `lista.json` com o que os menus da página mostraram, um PNG por tela e a
 //! miniatura dele. Uma tela pode vir também da janela, do jeito que a pessoa a deixou: é um *retrato*, o HTML daquele
 //! instante.
+//!
+//! O que os menus mostraram fica guardado enquanto o programa está aberto: a versão de uma página não muda, então
+//! desenhar de novo daria no mesmo. O retrato, não: vai embora com a caixa.
 
 use crate::book::bind;
 use crate::desktop::{downloads_folder, free_name};
-use crate::disk::{Disk, remove, token};
+use crate::disk::{Disk, remove, size as size_on_disk, token};
 use crate::error::{Error, Result};
 use crate::export::{KINDS, Look, Scene, draw_scene, write_html};
 use crate::pages::slugify;
@@ -16,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 pub const LIST: &str = "lista.json";
 const END: &str = "fim.json";
@@ -47,7 +51,95 @@ pub struct Session {
     folder: PathBuf,
 }
 
-/// A janela fecha a escolha ao terminar, mas pode cair antes disso.
+const MOST_KEPT: usize = 4; // páginas
+const HEAVIEST: u64 = 60_000_000; // bytes, com todas juntas. Uma página de dez telas ocupa uns 3 milhões
+const SAME_SIZE: f64 = 0.1; // a janela cresceu menos que isto: as telas guardadas ainda servem
+
+struct Kept {
+    place: String,
+    session: Session,
+    size: (u32, u32),
+}
+
+/// As escolhas guardadas, da usada há mais tempo à mais recente.
+#[derive(Default)]
+pub struct Shelved(Mutex<Vec<Kept>>);
+
+impl Shelved {
+    pub fn find(&self, place: &str) -> Result<Session> {
+        let kept = self.0.lock().expect("telas");
+        let found = kept.iter().find(|one| one.place == place);
+        found
+            .map(|one| one.session.clone())
+            .ok_or_else(|| Error::missing(tr!("nothing_here")))
+    }
+
+    /// A escolha desta versão: a guardada ou, com `true`, uma nova que ainda precisa dar a volta pelas telas.
+    pub fn open(
+        &self,
+        store: &Store,
+        id: &str,
+        number: u32,
+        size: (u32, u32),
+    ) -> Result<(String, Session, bool)> {
+        let mut kept = self.0.lock().expect("telas");
+        let serves = |one: &Kept| {
+            let near = |one: u32, other: u32| {
+                f64::from(one.abs_diff(other)) <= f64::from(other) * SAME_SIZE
+            };
+            (one.session.id.as_str(), one.session.number) == (id, number)
+                && near(one.size.0, size.0)
+                && near(one.size.1, size.1)
+                && !one.session.failed()
+        };
+        if let Some(at) = kept.iter().position(serves) {
+            let one = kept.remove(at);
+            let found = (one.place.clone(), one.session.clone(), false);
+            kept.push(one);
+            return Ok(found);
+        }
+        let (place, session) = Session::new(store, id, number)?;
+        // uma volta de cada vez, e de cada página só a última
+        discard(&mut kept, |one| {
+            one.session.id == id || !one.session.ended()
+        });
+        kept.push(Kept {
+            place: place.clone(),
+            session: session.clone(),
+            size,
+        });
+        while kept.len() > 1
+            && (kept.len() > MOST_KEPT
+                || kept
+                    .iter()
+                    .map(|one| size_on_disk(&one.session.folder))
+                    .sum::<u64>()
+                    > HEAVIEST)
+        {
+            kept.remove(0).session.forget();
+        }
+        Ok((place, session, true))
+    }
+
+    /// A página foi embora.
+    pub fn forget(&self, id: &str) {
+        discard(&mut self.0.lock().expect("telas"), |one| {
+            one.session.id == id
+        });
+    }
+}
+
+fn discard(kept: &mut Vec<Kept>, gone: impl Fn(&Kept) -> bool) {
+    kept.retain(|one| {
+        let leaves = gone(one);
+        if leaves {
+            one.session.forget(); // quem ainda desenhava nota que a pasta sumiu, e para
+        }
+        !leaves
+    });
+}
+
+/// Ao fechar o programa, e ao abrir: ele pode ter caído.
 pub fn forget_old(store: &Store) {
     remove(&store.root.join(".telas"));
 }
@@ -67,7 +159,7 @@ impl Session {
         Ok((name, session))
     }
 
-    /// Passa pelos menus da página e desenha cada tela. Demora: uns 700 ms por tela.
+    /// Passa pelos menus da página e desenha cada tela. Demora: uns 400 ms por tela.
     pub fn tour(&self, size: (u32, u32), plain: bool) -> Result<Vec<Screen>> {
         let scene = Scene {
             size: Some(size),
@@ -98,9 +190,21 @@ impl Session {
             .unwrap_or_default()
     }
 
+    fn end(&self) -> Option<Value> {
+        Disk::read_json(&self.folder.join(END)).ok().flatten()
+    }
+
+    fn ended(&self) -> bool {
+        self.end().is_some()
+    }
+
+    fn failed(&self) -> bool {
+        self.end().is_some_and(|end| !end["erro"].is_null())
+    }
+
     /// Como a volta está indo.
     pub fn state(&self) -> Value {
-        let end: Option<Value> = Disk::read_json(&self.folder.join(END)).ok().flatten();
+        let end = self.end();
         let mut screens = vec![];
         for screen in self.list() {
             let ready = small(&self.path(&screen.arquivo)).is_file();
@@ -219,6 +323,13 @@ impl Session {
 
     pub fn forget(&self) {
         remove(&self.folder);
+    }
+
+    pub fn drop_portraits(&self) {
+        let entries = fs::read_dir(&self.folder).into_iter().flatten().flatten();
+        entries
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with('r'))
+            .for_each(|entry| remove(&entry.path()));
     }
 }
 

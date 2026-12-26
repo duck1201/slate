@@ -423,6 +423,7 @@
     "HTML salvo em {pasta}": "HTML saved in {pasta}",
     "A página inteira, num arquivo só": "The whole page, in a single file",
     "Com menus, botões e tudo funcionando. Quem receber abre com dois cliques, no navegador, sem internet e sem o Slate": "With menus, buttons and everything working. Whoever gets it opens it with a double click, in the browser, with no internet and no Slate",
-    "Salvar em arquivo": "Save to a file"
+    "Salvar em arquivo": "Save to a file",
+    "Preparando {n} de {all} telas…": "Preparing {n} of {all} screens…"
   }
 }

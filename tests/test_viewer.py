@@ -1014,13 +1014,15 @@ class ViewerTest(unittest.TestCase):
         [saved] = folder.iterdir()
         pages = subprocess.run(["pdfinfo", saved], capture_output=True, text=True).stdout
         self.assertRegex(pages, r"Pages: +2\n")
-        self.until_gone(self.store.root / ".telas")
+        self.until_no_portrait()
 
-    def until_gone(self, folder):
-        limit = time.monotonic() + 5
-        while any(folder.iterdir()) and time.monotonic() < limit:
+    def until_no_portrait(self):
+        """O retrato é daquele instante e vai embora com a caixa. As telas dos menus ficam, para a próxima vez."""
+        limit, portraits = time.monotonic() + 5, lambda: list((self.store.root / ".telas").glob("*/r*"))
+        while portraits() and time.monotonic() < limit:
             self.pause(50)
-        self.assertEqual(list(folder.iterdir()), [])
+        self.assertEqual(portraits(), [])
+        self.assertTrue(list((self.store.root / ".telas").glob("*/1.png")))
 
     def test_screen_the_menus_do_not_show_can_be_added(self):
         page = self.publish("Produto", self.SCREENS)
@@ -1037,7 +1039,7 @@ class ViewerTest(unittest.TestCase):
         self.assertTrue(self.js("document.getElementById('save-box').open && document.getElementById('catch').hidden"))
         self.until("!document.querySelector('#save-list .wait')", 20)
         self.click("#save-close")
-        self.until_gone(self.store.root / ".telas")
+        self.until_no_portrait()
 
     def test_page_without_menu_saves_what_is_on_the_screen(self):
         folder, page = self.saving_at("casa"), self.publish("Relatório", "<h1>Texto que se procura</h1>")
