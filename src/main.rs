@@ -22,6 +22,7 @@ mod desktop;
 mod disk;
 mod error;
 mod export;
+mod markup;
 mod notes;
 mod pages;
 mod presence;

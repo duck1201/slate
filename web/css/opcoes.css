@@ -51,6 +51,7 @@
   flex: 0 1 auto;
   min-height: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* sem isto, um nome comprido alarga todas as miniaturas */
   gap: 10px;
   overflow-y: auto;
   scrollbar-width: none;
@@ -116,15 +117,14 @@
   gap: 6px;
   padding: 5px 1px 0;
   color: var(--soft);
-  white-space: nowrap;
+  line-height: 1.35;
 }
 .thumb .name b {
   font-weight: 600;
 }
 .thumb .name span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .thumb[aria-pressed='true'] .name {
   color: var(--ink);

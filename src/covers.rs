@@ -14,6 +14,7 @@ use std::time::Duration;
 
 const PATIENCE: Duration = Duration::from_secs(5); // abrir a janela vem antes de enfeitar a lista
 const BREATH: Duration = Duration::from_millis(500);
+const ABANDONED: Duration = Duration::from_secs(300); // rascunho mais velho é de um programa que morreu
 
 /// (acervo, página, versão ou letra da opção, destino, feitio)
 type Draw = Box<dyn Fn(&Store, &str, &str, &Path, Look) -> Result<()> + Send + Sync>;
@@ -216,11 +217,20 @@ impl Covers {
             .map(|page| page.id)
             .collect();
         for path in self.store.pictures() {
-            if !owner(&path).is_some_and(|id| known.contains(id)) {
+            if !being_drawn(&path) && !owner(&path).is_some_and(|id| known.contains(id)) {
                 remove(&path);
             }
         }
     }
+}
+
+/// Rascunho recente: outra janela pode estar desenhando, e ainda vai dar o nome certo a ele.
+fn being_drawn(path: &Path) -> bool {
+    let draft = path
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with('.'));
+    let age = || fs::metadata(path).ok()?.modified().ok()?.elapsed().ok();
+    draft && age().is_none_or(|age| age < ABANDONED)
 }
 
 #[cfg(test)]
@@ -318,6 +328,32 @@ mod tests {
             covers.make(&covers.cover(&page));
         }
         assert_eq!(drafts.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn cleaning_spares_what_another_window_is_still_drawing() {
+        let (_folder, store, page) = shop();
+        let cleaner = covers(&store, true);
+        let draw = move |_: &Store, _: &str, _: &str, target: &Path, _: Look| {
+            fs::write(target, "png")?;
+            cleaner.forget_old(); // a outra janela acabou de abrir
+            Ok(())
+        };
+        let covers = Covers::new(store.clone(), Box::new(draw)).unwrap();
+        covers.make(&covers.cover(&page));
+        assert!(covers.ready(&page));
+    }
+
+    #[test]
+    fn draft_left_by_a_program_that_died_is_cleaned() {
+        let (_folder, store, page) = shop();
+        let covers = covers(&store, true);
+        let draft = covers.folder.join(format!(".abc-{}-1.png", page.id));
+        let file = fs::File::create(&draft).unwrap();
+        file.set_modified(std::time::SystemTime::now() - ABANDONED * 2)
+            .unwrap();
+        covers.forget_old();
+        assert!(!draft.exists());
     }
 
     #[test]

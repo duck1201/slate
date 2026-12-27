@@ -4,6 +4,7 @@
 use crate::assets;
 use crate::disk::Files;
 use crate::error::Result;
+use crate::markup::into_head;
 use std::fs;
 
 const UTF8: &str = "\u{feff}"; // sem servidor para dizer a codificação, quem diz é o arquivo
@@ -12,10 +13,13 @@ const TEXTS: [&str; 6] = ["html", "htm", "css", "js", "mjs", "svg"];
 pub fn bundle(files: &Files) -> Result<String> {
     let mut whole = opened("index.html", files, &mut vec![])?;
     if whole.contains("DM Sans") {
-        whole.push_str(&format!(
-            "\n<style>@font-face{{font-family:\"DM Sans\";src:url({}) format(\"woff2\");font-weight:100 1000}}</style>",
+        let style = format!(
+            "<style>@font-face{{font-family:\"DM Sans\";src:url({}) format(\"woff2\");font-weight:100 1000}}</style>",
             data_url("font/woff2", assets::FONT)
-        ));
+        );
+        let mut raw = whole.into_bytes();
+        into_head(&mut raw, &style);
+        whole = String::from_utf8_lossy(&raw).into_owned();
     }
     Ok(format!("{UTF8}{}", whole.trim_start_matches(UTF8)))
 }

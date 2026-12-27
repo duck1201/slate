@@ -86,11 +86,14 @@ function scale(frame, box, width) {
     transform: ratio === 1 ? '' : 'scale(' + ratio + ')',
   });
 }
+const size = box => scale(box.firstChild, box, Math.max(DESKTOP, box.clientWidth));
 let resting;
 function fit() {
-  const size = box => scale(box.firstChild, box, Math.max(DESKTOP, box.clientWidth));
-  each('.near').forEach(size);
-  clearTimeout(resting); // as escondidas esperam o movimento acabar
+  const unsized = box => !box.firstChild.style.width;
+  each('.option')
+    .filter(box => box.dataset.key === near || unsized(box))
+    .forEach(size);
+  clearTimeout(resting); // as escondidas que já têm tamanho esperam o movimento acabar
   resting = setTimeout(() => each('.option:not(.near)').forEach(size), 400);
 }
 
@@ -133,6 +136,7 @@ function look(key) {
   if (asking.picking || asking.target) cancelAsking();
   near = key;
   mark();
+  each('.near').forEach(size); // pode ter sido escolhida antes de as escondidas acompanharem a janela
   bring(key);
 }
 /* devolve se havia o que fazer, para a tecla não ser engolida à toa */

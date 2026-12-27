@@ -3,6 +3,16 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org).
 
+## [1.0.3] - 2026-12-27
+
+### Fixed
+
+- A long option name no longer pushes the thumbnails out of their column. It wraps, and is read in full.
+- A page that redraws itself on a click keeps its font, in the window and in the saved HTML. It used to fall back to the
+  font of the system, and everything shrank a little.
+- An option chosen right after the window opens or changes size fills its place.
+- Opening a second window no longer throws away the picture the first one is drawing.
+
 ## [1.0.2] - 2026-12-26
 
 ### Added
@@ -44,6 +54,7 @@ First public release.
 
 - Pages run isolated: no internet, no access to files or to each other. This also holds while a cover, PDF or image is drawn.
 
+[1.0.3]: https://github.com/duck1201/slate/releases/tag/v1.0.3
 [1.0.2]: https://github.com/duck1201/slate/releases/tag/v1.0.2
 [1.0.1]: https://github.com/duck1201/slate/releases/tag/v1.0.1
 [1.0.0]: https://github.com/duck1201/slate/releases/tag/v1.0.0

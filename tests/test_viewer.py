@@ -44,6 +44,10 @@ class ViewerTest(unittest.TestCase):
         return self.store.publish(path, page_id=page_id, base=base, note=note)[0]["id"]
 
     def open(self, page_id=""):
+        self.browse(self.server.url + (f"#{page_id}" if page_id else ""))
+        self.until("typeof pages !== 'undefined' && pages !== null")
+
+    def browse(self, address):
         self.window = Gtk.OffscreenWindow()
         self.window.set_default_size(self.width, 820)
         self.view = WebKit2.WebView(web_context=WebKit2.WebContext.new_ephemeral())
@@ -51,8 +55,7 @@ class ViewerTest(unittest.TestCase):
         self.window.add(self.view)
         self.window.show_all()
         self.addCleanup(self.window.destroy)
-        self.view.load_uri(self.server.url + (f"#{page_id}" if page_id else ""))
-        self.until("typeof pages !== 'undefined' && pages !== null")
+        self.view.load_uri(address)
 
     def js(self, code):
         box = {}
@@ -461,6 +464,63 @@ class ViewerTest(unittest.TestCase):
         self.until("document.querySelectorAll('.option iframe').length === 4")
         return page
 
+    def test_a_long_option_name_does_not_push_the_thumbnails_out_of_the_column(self):
+        page = self.publish("Opções", "<p>antes")
+        source = self.tmp / "opcao.html"
+        source.write_text(self.KEYS, "utf-8")
+        names = ["Lista e painel, como Desempenho e Macros", "Dois painéis lado a lado", "Nomesemespaço" * 5]
+        self.store.offer([source] * 3, names, page_id=page, base=1)
+        self.open(page)
+        self.until("document.querySelectorAll('.thumb').length === 3 && !document.querySelector('.offer.coming')")
+        self.assertEqual(
+            self.js("""(() => {
+              const right = document.querySelector('.thumbs').getBoundingClientRect().right;
+              return [...document.querySelectorAll('.thumb')].filter(thumb => {
+                const name = thumb.querySelector('.name span');
+                return thumb.getBoundingClientRect().right > right + 0.5 || name.scrollWidth > name.clientWidth;
+              }).map(thumb => thumb.dataset.key);
+            })()"""),
+            [],
+            "miniatura ou nome cortado",
+        )
+
+    # a página refaz o body inteiro, como fazem as que se redesenham a cada clique
+    REDRAWN = """<!doctype html><html lang=pt><head><title>Refeita</title></head><body><script>
+      const wide = family => { const text = document.createElement('span'); text.textContent = 'Segurar e andar';
+        text.style.cssText = 'position:absolute;font:600 40px ' + family; document.body.append(text);
+        return text.getBoundingClientRect().width; };
+      const measure = () => document.fonts.load('600 40px "DM Sans"').then(() => [wide('"DM Sans", monospace'), wide('monospace')]);
+      const redraw = async () => { const before = await measure(); document.body.innerHTML = '<p>de novo</p>';
+        return [before, await measure()]; };
+      onload = () => redraw().then(widths => { window.widths = widths; parent.postMessage({ widths }, '*'); });
+      </script></body></html>"""
+
+    def check_widths(self):
+        before, after = self.js("window.widths")
+        self.assertNotEqual(before[0], before[1], "a fonte nem chegou a valer")
+        self.assertEqual(after, before, "a página trocou de fonte ao se refazer")
+
+    def test_a_page_that_redraws_its_body_keeps_the_font(self):
+        other = self.publish("Outra")
+        source = self.tmp / "refeita.html"
+        source.write_text(self.REDRAWN, "utf-8")
+        page = self.store.publish(source)[0]["id"]
+        self.open(other)
+        self.showing(other, 1)
+        self.js("addEventListener('message', e => { if (e.data?.widths) window.widths = e.data.widths; }); 1")
+        self.js(f"location.hash = '{page}'; 1")
+        self.until("window.widths")
+        self.check_widths()
+
+    def test_a_saved_html_that_redraws_its_body_keeps_the_font(self):
+        source, target = self.tmp / "refeita.html", self.tmp / "salva.html"
+        source.write_text(self.REDRAWN, "utf-8")
+        page = self.store.publish(source)[0]["id"]
+        self.assertEqual(slate.run(self.store.root, "salvar", page, target).returncode, 0)
+        self.browse(target.as_uri())
+        self.until("window.widths")
+        self.check_widths()
+
     def near(self):
         return self.js("[...document.querySelectorAll('.option:not([inert])')].map(o => o.dataset.key).join('')")
 
@@ -490,6 +550,20 @@ class ViewerTest(unittest.TestCase):
         self.assertLess(float(new), 1)
         self.until(f"{shown}.join() === '0,0,1,0'")
         self.assertEqual(self.js(sizes), before)
+
+    def test_option_chosen_right_after_a_resize_fills_its_place(self):
+        """As escondidas só acompanham a janela depois que ela para, e a escolhida nesse meio-tempo ficava de fora."""
+        self.offer_four()
+        fills = """[...document.querySelectorAll('.option')].map(box =>
+          Math.abs(box.firstChild.getBoundingClientRect().width - box.clientWidth) < 1
+          && parseFloat(box.firstChild.style.width) >= 960)"""
+        self.assertEqual(self.js(fills), [True] * 4, "ao abrir")
+        self.pause(500)
+        self.js("document.getElementById('stage').style.marginRight = '120px'; 1")
+        self.until(f"{fills}[0] && !{fills}[2]")  # a da frente já acompanhou, e as outras esperam
+        self.click(".thumb:nth-child(3)")
+        self.assertTrue(self.js(fills)[2], "ao escolher")
+        self.until(f"{fills}.every(Boolean)")
 
     def test_miniatures_show_every_option_whole(self):
         self.server.covers = covers = Covers(self.store)

@@ -57,6 +57,8 @@ O executável leva dentro a interface, a fonte, os textos e a skill.
   carrega quando é vista (`options.bring`).
 - **Troca de tela:** a nova aparece por cima e a antiga só sai no fim (`frames.appear`). Apagar as duas ao mesmo tempo
   deixa o fundo à mostra e parece piscar.
+- **Fonte no `<head>`:** no fim do arquivo ela cairia dentro do `<body>`, e a página que se refaz a cada clique a apagaria: o
+  texto trocava de fonte e os botões encolhiam. `markup::into_head` põe no lugar, na janela e no HTML salvo.
 - **Nunca cancelar um carregamento:** quem sai de cena passa por `frames.retire`, que espera ele terminar. Cancelar no
   meio derruba o processo de rede do WebKit: é a CVE-2025-12105 da libsoup, sem correção no Debian 13 (3.6.5-3). Antes
   disso, trocar de página depressa derrubava umas seis vezes por minuto.

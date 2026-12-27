@@ -64,6 +64,7 @@
   .offer .thumbs {
     flex: 1;
     min-width: 0;
+    grid-template-columns: none;
     grid-auto-flow: column;
     grid-auto-columns: minmax(40px, 1fr);
   }

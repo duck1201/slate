@@ -4,6 +4,7 @@ use crate::covers::Covers;
 use crate::desktop::{open_with_system, save_download};
 use crate::disk::size;
 use crate::error::{Error, Result};
+use crate::markup::into_head;
 use crate::pages::unquote;
 use crate::screens::{SIZE, Shelved, small};
 use crate::store::Store;
@@ -28,7 +29,7 @@ pub const CLEAN: &str = "~limpa"; // a página com a fonte e sem a ponte, para v
 pub const PORTRAIT: &str = "~retrato"; // a página como a pessoa a deixou, para o mesmo fim
 const FONT_NAME: &str = "~slate.woff2"; // endereço da fonte dentro da pasta da página, que é só o que ela pode carregar
 const FONT_STYLE: &str = concat!(
-    "\n<style>@font-face{font-family:\"DM Sans\";src:url(\"~slate.woff2\") format(\"woff2\");",
+    "<style>@font-face{font-family:\"DM Sans\";src:url(\"~slate.woff2\") format(\"woff2\");",
     "font-weight:100 1000;font-display:block}</style>"
 );
 const BRIDGE_SCRIPT: &str = "<script>import('./~ponte/main.js')</script>";
@@ -535,7 +536,7 @@ impl Inside {
             (std::fs::read(&path)?, content_type(&path.to_string_lossy()))
         };
         if name.is_empty() || name == CLEAN {
-            body.extend_from_slice(FONT_STYLE.as_bytes());
+            into_head(&mut body, FONT_STYLE);
         }
         if name.is_empty() {
             // Na janela a página ganha a ponte (rolagem, campos, apontar); o arquivo publicado não muda.
