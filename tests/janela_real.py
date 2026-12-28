@@ -215,6 +215,24 @@ class Desk:
             self.input("NotifyPointerButton", "(ib)", 0x110, down)
             time.sleep(0.05)
 
+    def double_click(self):
+        """O mouse virtual não promete o ritmo: com a máquina cheia, dois cliques saem longe demais para o sistema juntar.
+        Quem diz o intervalo é a janela, que os recebeu. Fora do prazo não houve clique duplo, e o gesto é refeito."""
+        limit = 400  # ms: o padrão do GNOME
+        self.js(
+            "globalThis.apertos = []; globalThis.ouvindo ??= (addEventListener('pointerdown', "
+            "event => apertos.push(event.timeStamp), true), true)"
+        )
+        for _ in range(10):
+            self.js("apertos.length = 0")
+            self.click()
+            self.click()
+            time.sleep(1)
+            times = self.js("return apertos")
+            if times and len(times) == 2 and times[1] - times[0] < limit:
+                return
+        raise TimeoutError(f"nenhum clique duplo saiu em menos de {limit} ms")
+
     def wheel(self, steps=5):
         for _ in range(steps):
             self.input("NotifyPointerAxisDiscrete", "(ui)", 0, 1)
@@ -420,15 +438,11 @@ def drive(folder):
         good("arrastar a barra move a janela", moved[0] > x + 40 and moved[1] > y + 25)
         desk.left, desk.top = moved[:2]
         desk.point(700, 20)
-        desk.click()
-        desk.click()
-        time.sleep(1)
+        desk.double_click()
         good("dois cliques maximizam", desk.eval(big))
         desk.left, desk.top = desk.eval(frame_now)[:2]
         desk.point(700, 20)
-        desk.click()
-        desk.click()
-        time.sleep(1)
+        desk.double_click()
         good("dois cliques de novo restauram", not desk.eval(big) and desk.eval(frame_now)[2] == wide)
         # tela cheia pelo teclado, com o foco dentro da página
         only = "return document.body.classList.contains('only')"
