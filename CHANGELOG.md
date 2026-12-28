@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   font of the system, and everything shrank a little.
 - An option chosen right after the window opens or changes size fills its place.
 - Opening a second window no longer throws away the picture the first one is drawing.
+- Publishing tells the session about requests nobody read, and when no session is waiting on the page. A session that had
+  stopped waiting went on without knowing it was asked for something.
 
 ## [1.0.2] - 2026-12-26
 

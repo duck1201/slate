@@ -114,6 +114,8 @@
     "out_done": "done: {numbers}",
     "out_installed": "installed: {path}",
     "still_open": "still open: {numbers} (if already solved: slate done {id} {numbers})",
+    "unread": "requests nobody read: {numbers}. Read them now: slate requests {id}",
+    "nobody_waits": "no session is waiting for requests on this page: slate wait {id}, in the background",
     "question_withdrawn": "question withdrawn",
     "question_shown": "question on screen. The answer comes through: slate wait {id}",
     "no_requests": "no open requests",

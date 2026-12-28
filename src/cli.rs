@@ -236,15 +236,22 @@ fn announce(
         page.id,
         tr!("out_version", number = page.live)
     );
+    let requests = store.requests.list(&page.id)?;
+    let of = |state| {
+        let found = requests.iter().filter(|item| item.estado == state);
+        joined(&found.map(|item| item.n).collect::<Vec<_>>())
+    };
     // pedido que a sessão leu e não disse que resolveu fica na tela da pessoa como se estivesse na fila
-    let open = store
-        .requests
-        .list(&page.id)?
-        .into_iter()
-        .filter(|item| item.estado == State::Entregue);
-    let open = joined(&open.map(|item| item.n).collect::<Vec<_>>());
+    let (open, unread) = (of(State::Entregue), of(State::Novo));
     if !open.is_empty() {
         say!("{}", tr!("still_open", numbers = open, id = page.id));
+    }
+    // quem publica sem esperar não teria como saber que a pessoa pediu algo
+    if !unread.is_empty() {
+        say!("{}", tr!("unread", numbers = unread, id = page.id));
+    }
+    if !store.presence.listening(&page.id) {
+        say!("{}", tr!("nobody_waits", id = page.id));
     }
     for warning in warnings {
         say!("{}", tr!("out_warning", text = warning));

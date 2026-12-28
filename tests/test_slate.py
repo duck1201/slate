@@ -501,6 +501,22 @@ class RequestTest(Base):
         self.assertNotIn("ainda abertos", self.cli(*publish, "2")[1])
         self.assertEqual(self.cli("feito", self.page_id, "9")[0], 1)
 
+    def test_request_nobody_read_is_pointed_out_when_publishing(self):
+        """A sessão publicava versão atrás de versão sem saber que a pessoa tinha pedido algo e ninguém leu."""
+        self.store.ask(self.page_id, 1, [{"pedido": "não gostei"}])
+        publish = ("publicar", self.page(), "--id", self.page_id, "--sem-abrir", "--base")
+        unread = f"pedidos que ninguém leu: 1. Leia agora: slate pedidos {self.page_id}"
+        self.assertIn(unread, self.cli(*publish, "1")[1])
+        self.cli("pedidos", self.page_id)
+        self.assertNotIn("ninguém leu", self.cli(*publish, "2")[1])
+
+    def test_publishing_says_when_nobody_waits_for_requests(self):
+        publish = ("publicar", self.page(), "--id", self.page_id, "--sem-abrir", "--base")
+        alone = f"nenhuma sessão espera os pedidos desta página: slate esperar {self.page_id}"
+        self.assertIn(alone, self.cli(*publish, "1")[1])
+        with self.store.listen(self.page_id):
+            self.assertNotIn("nenhuma sessão espera", self.cli(*publish, "2")[1])
+
     def test_request_can_be_reworded_until_the_session_reads_it(self):
         self.store.ask(self.page_id, 1, [{"pedido": "menor", "seletor": "#a"}])
         self.store.reword(self.page_id, 1, "  bem menor ")
